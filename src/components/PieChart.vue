@@ -118,7 +118,9 @@ export default {
     },
   },
   mounted() {
-    const dom = document.getElementById(this.chartId);
+    const dom = this.$el || document.getElementById(this.chartId);
+    if (!dom) return;
+    this.chartDom = dom;
     this.chart_size = [dom.offsetWidth, dom.offsetHeight];
     window.addEventListener("touchend", this.stopDrag, { passive: false });
     window.addEventListener("mouseup", this.stopDrag, { passive: false });
@@ -126,6 +128,17 @@ export default {
     dom.addEventListener("mousemove", this.doDrag, { passive: false });
     dom.addEventListener("touchstart", this.startDrag, { passive: false });
     dom.addEventListener("touchmove", this.doDrag, { passive: false });
+  },
+  beforeDestroy() {
+    window.removeEventListener("touchend", this.stopDrag);
+    window.removeEventListener("mouseup", this.stopDrag);
+    if (this.chartDom) {
+      this.chartDom.removeEventListener("mousedown", this.startDrag);
+      this.chartDom.removeEventListener("mousemove", this.doDrag);
+      this.chartDom.removeEventListener("touchstart", this.startDrag);
+      this.chartDom.removeEventListener("touchmove", this.doDrag);
+      this.chartDom = null;
+    }
   },
 };
 </script>

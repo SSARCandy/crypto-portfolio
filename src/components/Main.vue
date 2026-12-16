@@ -143,6 +143,10 @@
           </button>
         </div>
       </div>
+      <div v-if="!asset_doc_loaded" class="auth-status">
+        {{ $t("loading") }}
+      </div>
+      <template v-else>
       <div v-if="asset_doc_loaded && !asset_doc_exists" class="empty-account-notice">
         <div>{{ $t("no_portfolio_data") }}</div>
         <div class="empty-account-hint">
@@ -300,6 +304,7 @@
         </button>
       </footer>
       </div>
+      </template>
     </template>
   </div>
 </template>
@@ -310,6 +315,8 @@ import PieChart from "./PieChart";
 import ExportTable from "./ExportTable.vue";
 import Setting from "./Setting";
 import Timer from "./Timer";
+import LoginView from "./LoginView.vue";
+import AuthAuthorizeView from "./AuthAuthorizeView.vue";
 import sortBy from "lodash/sortBy";
 import orderBy from "lodash/orderBy";
 import sum from "lodash/sum";
@@ -363,6 +370,20 @@ const removeUrlId = () => {
   window.history.replaceState({}, "", url.toString());
 };
 
+const CHUNK_RELOAD_KEY = "chunk_reload_attempted";
+const lazyWithRetry = (loader) => () =>
+  loader().catch((err) => {
+    const isChunkError =
+      err &&
+      (err.name === "ChunkLoadError" ||
+        /Loading chunk [\d\w-]+ failed/i.test(err.message || ""));
+    if (isChunkError && !sessionStorage.getItem(CHUNK_RELOAD_KEY)) {
+      sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
+      window.location.reload();
+    }
+    throw err;
+  });
+
 export default {
   name: "Main",
   components: {
@@ -370,15 +391,15 @@ export default {
     ExportTable,
     Setting,
     Timer,
-    ShareModal: () => import("./ShareModal.vue"),
-    SummaryModal: () => import("./SummaryModal.vue"),
-    PositionShareModal: () => import("./PositionShareModal.vue"),
-    AccountValue: () => import("./AccountValue"),
-    PositionView: () => import("./PositionView.vue"),
-    LoginView: () => import("./LoginView.vue"),
-    AuthAuthorizeView: () => import("./AuthAuthorizeView.vue"),
-    WalletManagerModal: () => import("./WalletManagerModal.vue"),
-    FriendsModal: () => import("./FriendsModal.vue"),
+    LoginView,
+    AuthAuthorizeView,
+    ShareModal: lazyWithRetry(() => import("./ShareModal.vue")),
+    SummaryModal: lazyWithRetry(() => import("./SummaryModal.vue")),
+    PositionShareModal: lazyWithRetry(() => import("./PositionShareModal.vue")),
+    AccountValue: lazyWithRetry(() => import("./AccountValue")),
+    PositionView: lazyWithRetry(() => import("./PositionView.vue")),
+    WalletManagerModal: lazyWithRetry(() => import("./WalletManagerModal.vue")),
+    FriendsModal: lazyWithRetry(() => import("./FriendsModal.vue")),
   },
   props: {},
   data() {
@@ -675,16 +696,19 @@ export default {
     },
     update_assets_table() {
       const stock_types = ['firstrade', 'ibkr'];
-      const res = this.assets.map((x) => ({
-          ...x,
-          tag: this.userdata[this.symbol_key(x.asset, x.wallet, 'tag')],
-          price: this.price_map[x.asset],
-          price_changes: this.assets_chages(x.asset),
-          notional_value: this.price_map[x.asset] * x.size,
-          entry: this.entry_p(x.asset, x.wallet),
-          pnl: this.pnl(x),
-          pnl_return: this.pnl_return(x),
-        }))
+      const res = this.assets.map((x) => {
+          const price = this.price_map[x.asset] || 0;
+          return {
+            ...x,
+            tag: this.userdata[this.symbol_key(x.asset, x.wallet, 'tag')],
+            price,
+            price_changes: this.assets_chages(x.asset),
+            notional_value: price * x.size,
+            entry: this.entry_p(x.asset, x.wallet),
+            pnl: this.pnl(x),
+            pnl_return: this.pnl_return(x),
+          };
+        })
         .filter(x => {
           return this.asset_type === 'all' ? true :
             this.asset_type === 'stocks'
@@ -755,6 +779,8 @@ export default {
         },
         (error) => {
           console.error("Error subscribing to asset changes:", error);
+          this.asset_doc_loaded = true;
+          this.asset_doc_exists = false;
         }
       );
     },
@@ -1070,6 +1096,7 @@ export default {
     }
   },
   mounted() {
+    sessionStorage.removeItem(CHUNK_RELOAD_KEY);
     this.screen_width =
       window.innerWidth > 0 ? window.innerWidth : screen.width;
 

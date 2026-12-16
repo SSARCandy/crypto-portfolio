@@ -111,5 +111,25 @@
     "auth_only_done_title": "ログイン認証が完了しました！",
     "auth_only_done_desc": "Google アカウントの認証が完了しました。このページを閉じて管理者にお知らせください。",
     "auth_only_open_portfolio": "ポートフォリオを開く",
-    "auth_only_switch_google": "別の Google アカウントに切替"
+    "auth_only_switch_google": "別の Google アカウントに切替",
+
+    "friends": "フレンド",
+    "add_friend": "追加",
+    "remove_friend": "フレンド削除",
+    "friend_input_placeholder": "フレンドの Google メールまたは ID を入力...",
+    "my_account": "自分",
+    "viewing": "表示中",
+    "viewing_friend_label": "閲覧中",
+    "read_only": "読み取り専用",
+    "back_to_mine": "自分の口座に戻る",
+    "no_friends_yet": "まだフレンドがいません。Google メールまたは ID を入力して追加してください。",
+    "friend_readonly_hint": "フレンドのポートフォリオは読み取り専用です。編集やウォレット設定の閲覧はできません。",
+    "friend_not_found": "アカウントが見つかりません。Google ログイン済みか ID を確認してください。",
+    "friend_cannot_add_self": "自分自身をフレンドに追加することはできません。",
+    "friend_added": "フレンドを追加しました！",
+    "friend_removed": "フレンドを削除しました。",
+    "friend_load_failed": "フレンドの読み込みに失敗しました",
+    "friend_add_failed": "フレンドの追加に失敗しました",
+    "friend_remove_failed": "フレンドの削除に失敗しました",
+    "confirm_remove_friend": "{name} をフレンドリストから削除しますか？"
 }

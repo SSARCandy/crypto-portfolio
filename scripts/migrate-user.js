@@ -245,16 +245,45 @@ async function listStatus() {
   }
 }
 
-async function resolveTargetUid(args) {
+async function resolveTargetUser(args) {
+  const auth = getAdminAuth();
   if (args.email) {
-    const auth = getAdminAuth();
     const userRecord = await auth.getUserByEmail(args.email);
     console.log(
       `Resolved email "${args.email}" -> uid="${userRecord.uid}" (${userRecord.displayName || 'no displayName'})`,
     );
-    return userRecord.uid;
+    return userRecord;
   }
-  return args.to;
+  try {
+    return await auth.getUser(args.to);
+  } catch (e) {
+    return { uid: args.to, email: '', displayName: '', photoURL: '' };
+  }
+}
+
+async function syncUserDirectory(db, userRecord) {
+  if (!userRecord || !userRecord.uid) return;
+  const profile = {
+    uid: userRecord.uid,
+    email: userRecord.email || '',
+    displayName: userRecord.displayName || '',
+    photoURL: userRecord.photoURL || '',
+    updatedAt: Date.now(),
+  };
+  await db.doc(`users/${userRecord.uid}`).set(profile, { merge: true });
+  if (userRecord.email) {
+    const emailKey = userRecord.email.trim().toLowerCase();
+    await db.doc(`userByEmail/${emailKey}`).set(
+      {
+        uid: userRecord.uid,
+        email: userRecord.email,
+        displayName: userRecord.displayName || '',
+        updatedAt: Date.now(),
+      },
+      { merge: true },
+    );
+  }
+  console.log(`  Synced user directory: users/${userRecord.uid}${userRecord.email ? ` & userByEmail/${userRecord.email.toLowerCase()}` : ''}`);
 }
 
 async function main() {
@@ -271,7 +300,8 @@ async function main() {
     process.exit(1);
   }
 
-  const targetUid = await resolveTargetUid(args);
+  const targetUser = await resolveTargetUser(args);
+  const targetUid = targetUser.uid;
   if (args.from === targetUid) {
     console.error('Error: source and target ID must be different.');
     process.exit(1);
@@ -354,6 +384,8 @@ async function main() {
       }
       console.log(`  Uploaded & verified: ${wallets.length} wallet(s) -> wallets/${targetUid}`);
     }
+
+    await syncUserDirectory(db, targetUser);
 
     if (args.deleteOld) {
       for (const item of docPlan) {

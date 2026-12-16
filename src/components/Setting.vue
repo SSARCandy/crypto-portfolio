@@ -24,6 +24,9 @@
             <button v-on:click="$emit('open-wallets')">
               <i class="fas fa-wallet"></i> {{ $t("manage_wallets") }}
             </button>
+            <button v-on:click="$emit('open-friends')">
+              <i class="fas fa-user-friends"></i> {{ $t("friends") }}
+            </button>
             <button v-on:click="$emit('sign-out')">
               <i class="fas fa-sign-out-alt"></i> {{ $t("sign_out") }}
             </button>

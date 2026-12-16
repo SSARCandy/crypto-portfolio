@@ -1,11 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cloud wallet credentials (contains API keys/secrets and brokerage credentials).
-    // Strictly restricted to the authenticated owner.
+    // Cloud wallet credentials (contains API keys/secrets).
+    // Strictly restricted to the authenticated owner — NEVER readable by friends.
     // Backend index.js and migration scripts access via firebase-admin.
     match /wallets/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // User profile directory (exact-ID lookup only; listing all users is disabled)
+    match /users/{uid} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow write: if request.auth != null && request.auth.uid == uid;
+
+      // Personal friends list (only the owner can manage their own friends list)
+      match /friends/{friendId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+
+    // Exact-email lookup index for adding friends by Google email (no listing)
+    match /userByEmail/{email} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow write: if request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == email;
     }
 
     // Legacy accounts use dot-separated IDs (e.g. "user.example.com").
@@ -14,18 +35,24 @@ service cloud.firestore {
       return id.matches('.*\\..*');
     }
 
+    // Portfolio data: exact-doc read allowed for signed-in users (supports friend viewing)
+    // and legacy IDs; listing all accounts is disabled; writes remain strictly protected.
     match /asset/{accountId} {
-      allow read: if isLegacyId(accountId) || (request.auth != null && request.auth.uid == accountId);
+      allow get: if isLegacyId(accountId) || request.auth != null;
+      allow list: if false;
       allow write: if false;
     }
 
     match /nav/{accountId} {
-      allow read: if isLegacyId(accountId) || (request.auth != null && request.auth.uid == accountId);
+      allow get: if isLegacyId(accountId) || request.auth != null;
+      allow list: if false;
       allow write: if false;
     }
 
     match /config/{accountId} {
-      allow read, write: if isLegacyId(accountId) || (request.auth != null && request.auth.uid == accountId);
+      allow get: if isLegacyId(accountId) || request.auth != null;
+      allow list: if false;
+      allow write: if isLegacyId(accountId) || (request.auth != null && request.auth.uid == accountId);
     }
 
     match /price/history/snapshots/{date} {

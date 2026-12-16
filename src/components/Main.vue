@@ -9,12 +9,21 @@
           <i class="fas fa-fw fa-cog"></i>
         </button>
         <button
-          v-if="auth_user"
+          v-if="auth_user && !is_read_only"
           class="setting-btn"
           v-on:click="is_wallet_modal_open = true"
           :title="$t('manage_wallets')"
         >
           <i class="fas fa-fw fa-wallet"></i>
+        </button>
+        <button
+          v-if="auth_user"
+          class="setting-btn"
+          :class="{ 'btn-active-accent': is_read_only }"
+          v-on:click="is_friends_modal_open = true"
+          :title="$t('friends')"
+        >
+          <i class="fas fa-fw fa-user-friends"></i>
         </button>
       </div>
       <div v-if="auth_ready && id" style="display: flex;">
@@ -56,11 +65,19 @@
       v-on:sign-out="handleSignOut"
       v-on:clear-legacy-id="handleClearLegacyId"
       v-on:open-wallets="openWalletManager"
+      v-on:open-friends="openFriendsModal"
     />
     <wallet-manager-modal
-      v-if="!is_auth_only_mode && is_wallet_modal_open && auth_user"
+      v-if="!is_auth_only_mode && is_wallet_modal_open && auth_user && !is_read_only"
       :uid="auth_user.uid"
       v-on:close="is_wallet_modal_open = false"
+    />
+    <friends-modal
+      v-if="!is_auth_only_mode && is_friends_modal_open && auth_user"
+      :auth-user="auth_user"
+      :viewing-friend="viewing_friend"
+      v-on:select-friend="handleSelectFriend"
+      v-on:close="is_friends_modal_open = false"
     />
     <div v-if="!auth_ready" class="auth-status">
       {{ $t("auth_loading") }}
@@ -110,6 +127,22 @@
         :is_dark_mode="is_dark_mode"
         v-on:close="is_position_share_mode = false"
       />
+      <div v-if="is_read_only" class="viewing-friend-banner">
+        <div class="viewing-friend-text">
+          <i class="fas fa-eye"></i>
+          <span>{{ $t("viewing_friend_label") }}:</span>
+          <strong>{{ viewing_friend_name }}</strong>
+          <span class="readonly-pill">{{ $t("read_only") }}</span>
+        </div>
+        <div class="viewing-friend-actions">
+          <button v-on:click="is_friends_modal_open = true">
+            {{ $t("friends") }}
+          </button>
+          <button v-on:click="handleSelectFriend(null)">
+            {{ $t("back_to_mine") }}
+          </button>
+        </div>
+      </div>
       <div v-if="asset_doc_loaded && !asset_doc_exists" class="empty-account-notice">
         <div>{{ $t("no_portfolio_data") }}</div>
         <div class="empty-account-hint">
@@ -118,7 +151,7 @@
           <button v-on:click="copyActiveId">
             {{ uid_copied ? $t("copied") : $t("copy_uid") }}
           </button>
-          <button v-if="auth_user" v-on:click="is_wallet_modal_open = true">
+          <button v-if="auth_user && !is_read_only" v-on:click="is_wallet_modal_open = true">
             <i class="fas fa-wallet"></i> {{ $t("manage_wallets") }}
           </button>
         </div>
@@ -194,7 +227,7 @@
             class="btn-tag"
             v-bind:style="tagcolor(userdata[symbol_key(asset.asset, asset.wallet, 'tag')])"
             v-if="should_show('tag')"
-            v-on:click="change_tag(symbol_key(asset.asset, asset.wallet, 'tag'))"
+            v-on:click="!is_read_only && change_tag(symbol_key(asset.asset, asset.wallet, 'tag'))"
           >
             {{
               userdata[symbol_key(asset.asset, asset.wallet, 'tag')] !== undefined
@@ -211,7 +244,12 @@
             {{ asset.price | toPrecision(5) }}
           </td>
           <td class="entry-price">
-            <input v-model.lazy="userdata[entry_k(asset.asset, asset.wallet)]" type="number" />
+            <input
+              v-model.lazy="userdata[entry_k(asset.asset, asset.wallet)]"
+              type="number"
+              :readonly="is_read_only"
+              :disabled="is_read_only"
+            />
           </td>
           <td v-tooltip="asset.size.toString()">
             {{ asset.size | nFormatter(3) }}
@@ -224,7 +262,11 @@
             {{ asset.pnl_return | Precentage(1) }}
           </td>
           <td class="entry-price" style="max-width: 200px" v-if="screen_width > 500">
-            <input v-model="userdata[symbol_key(asset.asset, asset.wallet, 'note')]" />
+            <input
+              v-model="userdata[symbol_key(asset.asset, asset.wallet, 'note')]"
+              :readonly="is_read_only"
+              :disabled="is_read_only"
+            />
           </td>
         </tr>
       </table>
@@ -253,7 +295,7 @@
           </li>
           <li><Timer :time="time" /></li>
         </ul>
-        <button v-on:click="save" class="save">
+        <button v-if="!is_read_only" v-on:click="save" class="save">
           {{ saved ? $t("saved") : $t("save") }}
         </button>
       </footer>
@@ -278,6 +320,7 @@ import Timer from "./Timer";
 import LoginView from "./LoginView.vue";
 import AuthAuthorizeView from "./AuthAuthorizeView.vue";
 import WalletManagerModal from "./WalletManagerModal.vue";
+import FriendsModal from "./FriendsModal.vue";
 import sortBy from "lodash/sortBy";
 import orderBy from "lodash/orderBy";
 import sum from "lodash/sum";
@@ -342,6 +385,7 @@ export default {
     LoginView,
     AuthAuthorizeView,
     WalletManagerModal,
+    FriendsModal,
   },
   props: {},
   data() {
@@ -357,6 +401,8 @@ export default {
       asset_doc_exists: true,
       uid_copied: false,
       is_wallet_modal_open: false,
+      is_friends_modal_open: false,
+      viewing_friend: null,
       unsubscribeAuth: null,
       unsubscribeAsset: null,
       unsubscribePrice: null,
@@ -413,12 +459,26 @@ export default {
       const kw = this.keywords.toUpperCase();
       return this.assets_table.filter(x => x.asset.toUpperCase().includes(kw));
     },
+    is_read_only() {
+      return Boolean(this.viewing_friend);
+    },
+    viewing_friend_name() {
+      if (!this.viewing_friend) return "";
+      return (
+        this.viewing_friend.displayName ||
+        this.viewing_friend.email ||
+        this.viewing_friend.id
+      );
+    },
     title() {
       if (this.is_auth_only_mode) {
         return `Auto Portfolio - ${this.$t("auth_only_title")}`;
       }
       if (this.is_show_nav_title) {
         return `$${this.$options.filters.Number(this.nav, 0)}`;
+      }
+      if (this.viewing_friend) {
+        return `${this.viewing_friend_name}'s Portfolio`;
       }
       if (this.auth_user) {
         const label =
@@ -432,6 +492,7 @@ export default {
       return `${this.id.split(".")[0]}'s Portfolio`;
     },
     id() {
+      if (this.viewing_friend) return this.viewing_friend.id;
       if (this.auth_user) return this.auth_user.uid;
       return this.legacy_id || "";
     },
@@ -481,7 +542,7 @@ export default {
   methods: {
     ...methods,
     async save() {
-      if (this.is_saving || !this.id) return;
+      if (this.is_saving || !this.id || this.is_read_only) return;
       this.is_saving = true;
       try {
         const doc1 = doc(database, `config/${this.id}`);
@@ -584,6 +645,7 @@ export default {
       this.update_assets_table();
     },
     change_tag(k) {
+      if (this.is_read_only) return;
       this.sort_order = 2;
       if (this.userdata[k] === undefined) {
         this.$set(this.userdata, k, 0);
@@ -796,6 +858,34 @@ export default {
         console.error("Error activating portfolio:", error);
       }
     },
+    async syncUserProfile(user) {
+      if (!user || !user.uid) return;
+      const profile = {
+        uid: user.uid,
+        email: user.email || "",
+        displayName: user.displayName || "",
+        photoURL: user.photoURL || "",
+        updatedAt: Date.now(),
+      };
+      try {
+        await setDoc(doc(database, `users/${user.uid}`), profile, { merge: true });
+        if (user.email) {
+          const emailKey = user.email.trim().toLowerCase();
+          await setDoc(
+            doc(database, `userByEmail/${emailKey}`),
+            {
+              uid: user.uid,
+              email: user.email,
+              displayName: user.displayName || "",
+              updatedAt: Date.now(),
+            },
+            { merge: true }
+          );
+        }
+      } catch (error) {
+        console.warn("User profile directory sync skipped:", error);
+      }
+    },
     async handleAuthStateChange(user) {
       this.auth_user = user
         ? {
@@ -808,6 +898,13 @@ export default {
       this.auth_ready = true;
       this.auth_error = "";
 
+      if (user) {
+        this.syncUserProfile(user);
+      } else {
+        this.viewing_friend = null;
+        this.is_friends_modal_open = false;
+      }
+
       if (this.is_auth_only_mode) {
         document.title = this.title;
         return;
@@ -818,7 +915,8 @@ export default {
         localStorage.removeItem(ID_STORAGE_KEY);
         localStorage.removeItem(LAST_URL_KEY);
         removeUrlId();
-        await this.activatePortfolio(user.uid);
+        const targetId = this.viewing_friend ? this.viewing_friend.id : user.uid;
+        await this.activatePortfolio(targetId);
         return;
       }
 
@@ -877,8 +975,22 @@ export default {
     },
     openWalletManager() {
       this.is_setting_mode = false;
-      if (!this.auth_user) return;
+      if (!this.auth_user || this.is_read_only) return;
       this.is_wallet_modal_open = true;
+    },
+    openFriendsModal() {
+      this.is_setting_mode = false;
+      if (!this.auth_user) return;
+      this.is_friends_modal_open = true;
+    },
+    async handleSelectFriend(friend) {
+      this.viewing_friend = friend || null;
+      const targetId = friend
+        ? friend.id
+        : this.auth_user
+          ? this.auth_user.uid
+          : "";
+      await this.activatePortfolio(targetId);
     },
     async exitAuthOnlyMode() {
       removeAuthParam();
@@ -898,6 +1010,8 @@ export default {
         await signOutUser();
         this.is_setting_mode = false;
         this.is_wallet_modal_open = false;
+        this.is_friends_modal_open = false;
+        this.viewing_friend = null;
         if (this.is_auth_only_mode) {
           return;
         }
@@ -1241,5 +1355,41 @@ button:hover {
   gap: 8px;
   flex-wrap: wrap;
   word-break: break-all;
+}
+
+.viewing-friend-banner {
+  margin: 10px 0 6px 0;
+  padding: 8px 12px;
+  border: 1px solid #2196f3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.viewing-friend-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.readonly-pill {
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid #2196f3;
+  color: #2196f3;
+}
+
+.viewing-friend-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-active-accent {
+  border-color: #2196f3;
+  color: #2196f3;
 }
 </style>

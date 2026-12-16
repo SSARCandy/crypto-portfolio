@@ -111,5 +111,25 @@
     "auth_only_done_title": "Authorization Complete!",
     "auth_only_done_desc": "Your Google account has been authorized. You can close this page now and let the admin know.",
     "auth_only_open_portfolio": "Open Portfolio",
-    "auth_only_switch_google": "Switch Google Account"
+    "auth_only_switch_google": "Switch Google Account",
+
+    "friends": "Friends",
+    "add_friend": "Add",
+    "remove_friend": "Remove Friend",
+    "friend_input_placeholder": "Enter friend's Google Email or ID...",
+    "my_account": "Me",
+    "viewing": "Viewing",
+    "viewing_friend_label": "Viewing",
+    "read_only": "Read-Only",
+    "back_to_mine": "Back to Mine",
+    "no_friends_yet": "No friends added yet. Enter a friend's Google Email or ID above to view their portfolio.",
+    "friend_readonly_hint": "Viewing a friend's portfolio is read-only. Editing and wallet keys are disabled.",
+    "friend_not_found": "Account not found. Make sure they have signed in with Google or check the ID.",
+    "friend_cannot_add_self": "You cannot add your own account as a friend.",
+    "friend_added": "Friend added!",
+    "friend_removed": "Friend removed.",
+    "friend_load_failed": "Failed to load friends",
+    "friend_add_failed": "Failed to add friend",
+    "friend_remove_failed": "Failed to remove friend",
+    "confirm_remove_friend": "Remove {name} from your friends list?"
 }

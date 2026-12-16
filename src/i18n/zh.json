@@ -111,5 +111,25 @@
     "auth_only_done_title": "登入授權已完成！",
     "auth_only_done_desc": "您的 Google 帳號已完成授權，現在可以關閉此頁面並通知管理員即可。",
     "auth_only_open_portfolio": "前往投資組合",
-    "auth_only_switch_google": "切換其他 Google 帳號"
+    "auth_only_switch_google": "切換其他 Google 帳號",
+
+    "friends": "好友",
+    "add_friend": "新增",
+    "remove_friend": "移除好友",
+    "friend_input_placeholder": "輸入好友的 Google Email 或帳號 ID...",
+    "my_account": "我的帳號",
+    "viewing": "檢視中",
+    "viewing_friend_label": "正在檢視",
+    "read_only": "唯讀模式",
+    "back_to_mine": "切回我的帳號",
+    "no_friends_yet": "尚未新增任何好友。輸入好友的 Google Email 或帳號 ID 即可切換檢視。",
+    "friend_readonly_hint": "檢視好友帳號時為唯讀模式，無法修改入場價／備註，也無法存取對方錢包設定。",
+    "friend_not_found": "找不到此帳號，請確認對方已完成 Google 登入或帳號拼字正確。",
+    "friend_cannot_add_self": "不能將自己的帳號加為好友。",
+    "friend_added": "已新增好友！",
+    "friend_removed": "已移除好友。",
+    "friend_load_failed": "讀取好友清單失敗",
+    "friend_add_failed": "新增好友失敗",
+    "friend_remove_failed": "移除好友失敗",
+    "confirm_remove_friend": "確定要將「{name}」從好友清單移除嗎？"
 }

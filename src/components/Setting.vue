@@ -85,6 +85,7 @@
 
 <script>
 import { version } from "../../package.json";
+import { copyToClipboard } from "../common/utils";
 export default {
   name: "Setting",
   components: {},
@@ -172,16 +173,7 @@ export default {
     async copyUid(uid) {
       if (!uid) return;
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(uid);
-        } else {
-          const el = document.createElement("textarea");
-          el.value = uid;
-          document.body.appendChild(el);
-          el.select();
-          document.execCommand("copy");
-          document.body.removeChild(el);
-        }
+        await copyToClipboard(uid);
         this.uidCopied = true;
         setTimeout(() => {
           this.uidCopied = false;

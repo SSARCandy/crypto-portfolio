@@ -180,9 +180,9 @@
 </template>
 
 <script>
-import Notify from "simple-notify";
 import { doc, getDoc, setDoc } from "@firebase/firestore";
 import { database } from "../common/firebase";
+import { notify } from "../common/utils";
 import {
   WALLET_SCHEMAS,
   WALLET_TYPE_LIST,
@@ -243,22 +243,6 @@ export default {
     maskCredential(value, isSecret) {
       return maskValue(value, isSecret);
     },
-    notify(status, title) {
-      new Notify({
-        status,
-        title,
-        effect: "fade",
-        speed: 300,
-        showIcon: true,
-        showCloseButton: true,
-        autoclose: true,
-        autotimeout: 3000,
-        gap: 20,
-        distance: 20,
-        type: 1,
-        position: "x-center top",
-      });
-    },
     buildEmptyCredentials(type) {
       const creds = {};
       const fields = this.getFieldsForType(type);
@@ -296,12 +280,12 @@ export default {
           updatedAt: Date.now(),
         });
         this.wallets = nextWallets;
-        this.notify("success", this.$t("saved"));
+        notify("success", this.$t("saved"));
         return true;
       } catch (error) {
         console.error("Failed to save wallets:", error);
         this.errorMsg = error.message || this.$t("wallet_save_failed");
-        this.notify("error", this.$t("wallet_save_failed"));
+        notify("error", this.$t("wallet_save_failed"));
         return false;
       } finally {
         this.saving = false;

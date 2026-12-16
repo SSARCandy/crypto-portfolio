@@ -7,11 +7,10 @@
     "build": "vue-cli-service build",
     "testbuild": "ENV=dev vue-cli-service build && python3 -m http.server -d docs",
     "vue-lint": "vue-cli-service lint",
-    "lint": "./node_modules/.bin/eslint -c ./config/.eslintrc index.js WalletFetcher"
+    "lint": "./node_modules/.bin/eslint -c ./config/.eslintrc index.js WalletFetcher lib scripts",
+    "deploy:rules": "node scripts/deploy-rules.js"
   },
   "dependencies": {
-    "@anchor-protocol/anchor-earn": "^2.0.0",
-    "@polkadot/api": "^7.15.1",
     "axios": "^1.6.2",
     "binance-api-node": "^0.11.36",
     "core-js": "^3.6.5",

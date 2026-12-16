@@ -1,25 +1,10 @@
 const fs = require('fs');
 const path = require('path');
 const { getAdminAuth, getAdminFirestore } = require('../lib/firebaseAdmin');
+const { CLOUD_WALLETS, LOCAL_ONLY_WALLETS } = require('../lib/walletConstants');
 
 const CONFIG_PATH = path.resolve(__dirname, '..', 'config', 'config.json');
 const DATA_COLLECTIONS = ['asset', 'nav', 'config'];
-
-// Cloud-eligible wallet types (firstrade is intentionally kept local-only)
-const CLOUD_WALLETS = [
-  'binance',
-  'whalefin',
-  'poloniex',
-  'gateio',
-  'bybit',
-  'max',
-  'tron',
-  'ethereum',
-  'bitcoin',
-  'bitcoincash',
-  'ibkr',
-];
-const LOCAL_ONLY_WALLETS = ['firstrade'];
 
 function parseArgs(argv) {
   const args = {

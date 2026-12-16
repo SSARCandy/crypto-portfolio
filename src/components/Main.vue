@@ -305,8 +305,6 @@
 </template>
 
 <script>
-import Notify from 'simple-notify';
-import 'simple-notify/dist/simple-notify.css';
 import 'floating-vue/dist/style.css';
 import PieChart from "./PieChart";
 import ExportTable from "./ExportTable.vue";
@@ -325,6 +323,7 @@ import sortBy from "lodash/sortBy";
 import orderBy from "lodash/orderBy";
 import sum from "lodash/sum";
 import { filters, methods } from "../common/common";
+import { notify, copyToClipboard } from "../common/utils";
 import {
   auth,
   database,
@@ -548,41 +547,13 @@ export default {
         const doc1 = doc(database, `config/${this.id}`);
         await setDoc(doc1, this.userdata);
         this.saved = true;
-        new Notify({
-          status: 'success',
-          title: this.$t("saved"),
-          effect: 'fade',
-          speed: 300,
-          customClass: '',
-          customIcon: '',
-          showIcon: true,
-          showCloseButton: true,
-          autoclose: true,
-          autotimeout: 3000,
-          gap: 20,
-          distance: 20,
-          type: 1,
-          position: 'x-center top'
-        });
+        notify('success', this.$t("saved"));
         setTimeout(() => {
           this.saved = false;
         }, 5000);
       } catch (error) {
         console.error("Failed to save config:", error);
-        new Notify({
-          status: 'error',
-          title: error.message || "Save failed",
-          effect: 'fade',
-          speed: 300,
-          showIcon: true,
-          showCloseButton: true,
-          autoclose: true,
-          autotimeout: 4000,
-          gap: 20,
-          distance: 20,
-          type: 1,
-          position: 'x-center top'
-        });
+        notify('error', error.message || "Save failed", '', 4000);
       } finally {
         this.is_saving = false;
       }
@@ -858,6 +829,12 @@ export default {
         console.error("Error activating portfolio:", error);
       }
     },
+    clearLegacySession() {
+      this.legacy_id = "";
+      localStorage.removeItem(ID_STORAGE_KEY);
+      localStorage.removeItem(LAST_URL_KEY);
+      removeUrlId();
+    },
     async syncUserProfile(user) {
       if (!user || !user.uid) return;
       const profile = {
@@ -911,10 +888,7 @@ export default {
       }
 
       if (user) {
-        this.legacy_id = "";
-        localStorage.removeItem(ID_STORAGE_KEY);
-        localStorage.removeItem(LAST_URL_KEY);
-        removeUrlId();
+        this.clearLegacySession();
         const targetId = this.viewing_friend ? this.viewing_friend.id : user.uid;
         await this.activatePortfolio(targetId);
         return;
@@ -954,21 +928,7 @@ export default {
         }
         console.error("Google sign-in failed:", error);
         this.auth_error = this.formatAuthError(error);
-        new Notify({
-          status: 'error',
-          title: this.$t("sign_in_failed"),
-          text: this.auth_error,
-          effect: 'fade',
-          speed: 300,
-          showIcon: true,
-          showCloseButton: true,
-          autoclose: true,
-          autotimeout: 5000,
-          gap: 20,
-          distance: 20,
-          type: 1,
-          position: 'x-center top'
-        });
+        notify('error', this.$t("sign_in_failed"), this.auth_error, 5000);
       } finally {
         this.is_signing_in = false;
       }
@@ -996,10 +956,7 @@ export default {
       removeAuthParam();
       this.is_auth_only_mode = false;
       if (this.auth_user) {
-        this.legacy_id = "";
-        localStorage.removeItem(ID_STORAGE_KEY);
-        localStorage.removeItem(LAST_URL_KEY);
-        removeUrlId();
+        this.clearLegacySession();
         await this.activatePortfolio(this.auth_user.uid);
       } else {
         this.resetPortfolioState();
@@ -1007,19 +964,15 @@ export default {
     },
     async handleSignOut() {
       try {
-        await signOutUser();
         this.is_setting_mode = false;
         this.is_wallet_modal_open = false;
         this.is_friends_modal_open = false;
         this.viewing_friend = null;
-        if (this.is_auth_only_mode) {
-          return;
+        if (!this.is_auth_only_mode) {
+          this.clearLegacySession();
+          this.resetPortfolioState();
         }
-        this.legacy_id = "";
-        localStorage.removeItem(ID_STORAGE_KEY);
-        localStorage.removeItem(LAST_URL_KEY);
-        removeUrlId();
-        this.resetPortfolioState();
+        await signOutUser();
       } catch (error) {
         console.error("Sign-out failed:", error);
       }
@@ -1034,25 +987,13 @@ export default {
     },
     handleClearLegacyId() {
       this.is_setting_mode = false;
-      this.legacy_id = "";
-      localStorage.removeItem(ID_STORAGE_KEY);
-      localStorage.removeItem(LAST_URL_KEY);
-      removeUrlId();
+      this.clearLegacySession();
       this.resetPortfolioState();
     },
     async copyActiveId() {
       if (!this.id) return;
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(this.id);
-        } else {
-          const el = document.createElement("textarea");
-          el.value = this.id;
-          document.body.appendChild(el);
-          el.select();
-          document.execCommand("copy");
-          document.body.removeChild(el);
-        }
+        await copyToClipboard(this.id);
         this.uid_copied = true;
         setTimeout(() => {
           this.uid_copied = false;
@@ -1088,9 +1029,9 @@ export default {
       this.$i18n.locale = val;
       document.title = this.title;
     },
-    timeframe: async function (val) {
+    timeframe: function (val) {
       localStorage.timeframe = val;
-      await this.loadData();
+      this.update_assets_table();
     },
     asset_type: function (val) {
       localStorage.asset_type = val;

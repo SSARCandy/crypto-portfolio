@@ -4,6 +4,7 @@ const config = require('./config/config.json');
 const Binance = require('binance-api-node').default;
 const { UniversalWalletFetcher, WALLETS } = require('./WalletFetcher');
 const { getAdminFirestore } = require('./lib/firebaseAdmin');
+const { LOCAL_ONLY_WALLETS } = require('./lib/walletConstants');
 
 const database = getAdminFirestore();
 
@@ -15,9 +16,6 @@ const overwrite = {
 const COIN2ID = {
   MAX: 5067,
 };
-
-// Wallet types kept strictly in local config/config.json (never loaded from Firestore)
-const LOCAL_ONLY_WALLETS = ['firstrade'];
 
 async function fetchYahooIndex(symbol) {
   try {

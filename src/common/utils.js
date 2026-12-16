@@ -1,3 +1,6 @@
+import Notify from 'simple-notify';
+import 'simple-notify/dist/simple-notify.css';
+
 function download_table_as_csv(table_id, separator = ',') {
   const rows = document.querySelectorAll('table#' + table_id + ' tr');
   const csv = [];
@@ -31,7 +34,42 @@ function number_formatter(v) {
   return `$ ${l}`;
 }
 
+function notify(status, title, text = '', autotimeout = 3000) {
+  new Notify({
+    status,
+    title,
+    text,
+    effect: 'fade',
+    speed: 300,
+    showIcon: true,
+    showCloseButton: true,
+    autoclose: true,
+    autotimeout,
+    gap: 20,
+    distance: 20,
+    type: 1,
+    position: 'x-center top',
+  });
+}
+
+async function copyToClipboard(text) {
+  if (!text) return false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(text);
+    return true;
+  }
+  const el = document.createElement('textarea');
+  el.value = text;
+  document.body.appendChild(el);
+  el.select();
+  document.execCommand('copy');
+  document.body.removeChild(el);
+  return true;
+}
+
 export {
   download_table_as_csv,
   number_formatter,
+  notify,
+  copyToClipboard,
 };

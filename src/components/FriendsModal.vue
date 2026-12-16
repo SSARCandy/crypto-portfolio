@@ -106,7 +106,6 @@
 </template>
 
 <script>
-import Notify from "simple-notify";
 import {
   collection,
   doc,
@@ -116,6 +115,7 @@ import {
   deleteDoc,
 } from "@firebase/firestore";
 import { database } from "../common/firebase";
+import { notify } from "../common/utils";
 
 export default {
   name: "FriendsModal",
@@ -139,22 +139,6 @@ export default {
     };
   },
   methods: {
-    notify(status, title) {
-      new Notify({
-        status,
-        title,
-        effect: "fade",
-        speed: 300,
-        showIcon: true,
-        showCloseButton: true,
-        autoclose: true,
-        autotimeout: 3000,
-        gap: 20,
-        distance: 20,
-        type: 1,
-        position: "x-center top",
-      });
-    },
     async loadFriends() {
       this.loading = true;
       this.errorMsg = "";
@@ -255,7 +239,7 @@ export default {
           this.friends.push(record);
         }
         this.friendInput = "";
-        this.notify("success", this.$t("friend_added"));
+        notify("success", this.$t("friend_added"));
       } catch (error) {
         console.error("Failed to add friend:", error);
         this.errorMsg = error.message || this.$t("friend_add_failed");
@@ -276,7 +260,7 @@ export default {
         if (this.viewingFriend && this.viewingFriend.id === friend.id) {
           this.$emit("select-friend", null);
         }
-        this.notify("success", this.$t("friend_removed"));
+        notify("success", this.$t("friend_removed"));
       } catch (error) {
         console.error("Failed to remove friend:", error);
         this.errorMsg = error.message || this.$t("friend_remove_failed");

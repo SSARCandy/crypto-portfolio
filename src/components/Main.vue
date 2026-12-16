@@ -162,7 +162,7 @@
         :estimate_total_cost="estimate_total_cost"
         :is_relative_chart="is_relative_chart"
         :benchmark_asset="benchmark_asset"
-        :price_snapshots="price_snapshots"
+        :price_snapshots="nav_price_snapshots"
       />
       <position-view
         v-if="is_position_mode"
@@ -308,17 +308,8 @@
 import 'floating-vue/dist/style.css';
 import PieChart from "./PieChart";
 import ExportTable from "./ExportTable.vue";
-import ShareModal from "./ShareModal.vue";
-import SummaryModal from "./SummaryModal.vue";
-import PositionShareModal from "./PositionShareModal.vue";
-import AccountValue from "./AccountValue";
-import PositionView from "./PositionView.vue";
 import Setting from "./Setting";
 import Timer from "./Timer";
-import LoginView from "./LoginView.vue";
-import AuthAuthorizeView from "./AuthAuthorizeView.vue";
-import WalletManagerModal from "./WalletManagerModal.vue";
-import FriendsModal from "./FriendsModal.vue";
 import sortBy from "lodash/sortBy";
 import orderBy from "lodash/orderBy";
 import sum from "lodash/sum";
@@ -336,6 +327,9 @@ import {
   onSnapshot,
   doc,
   collection,
+  query,
+  where,
+  documentId,
   getDoc,
   setDoc,
 } from "@firebase/firestore";
@@ -374,17 +368,17 @@ export default {
   components: {
     PieChart,
     ExportTable,
-    ShareModal,
-    SummaryModal,
-    PositionShareModal,
-    AccountValue,
-    PositionView,
     Setting,
     Timer,
-    LoginView,
-    AuthAuthorizeView,
-    WalletManagerModal,
-    FriendsModal,
+    ShareModal: () => import("./ShareModal.vue"),
+    SummaryModal: () => import("./SummaryModal.vue"),
+    PositionShareModal: () => import("./PositionShareModal.vue"),
+    AccountValue: () => import("./AccountValue"),
+    PositionView: () => import("./PositionView.vue"),
+    LoginView: () => import("./LoginView.vue"),
+    AuthAuthorizeView: () => import("./AuthAuthorizeView.vue"),
+    WalletManagerModal: () => import("./WalletManagerModal.vue"),
+    FriendsModal: () => import("./FriendsModal.vue"),
   },
   props: {},
   data() {
@@ -414,7 +408,10 @@ export default {
       assets_table: [],
       price_map: {},
       price_history: [],
-      price_snapshots: {},
+      recent_price_snapshots: {},
+      benchmark_snapshots: {},
+      benchmarks_loaded: false,
+      benchmarks_loading: false,
       userdata: {},
       daily_nav: [],
 
@@ -535,6 +532,12 @@ export default {
     total_pnl_return() {
       if (!this.estimate_total_cost) return 0;
       return this.sum_pnl(this.assets_table) / this.estimate_total_cost;
+    },
+    nav_price_snapshots() {
+      return {
+        ...this.benchmark_snapshots,
+        ...this.recent_price_snapshots,
+      };
     },
   },
   filters: filters,
@@ -757,39 +760,55 @@ export default {
     },
     subscribeToPriceChanges() {
       if (this.unsubscribePrice) return;
-      const snapshotsCol = collection(database, "price/history/snapshots");
-      // 2. Listen to changes in the entire collection
+      // Only fetch the latest ~35 daily snapshots (max timeframe is 30d)
+      const cutoffDate = new Date(Date.now() - 35 * 24 * 3600 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      const snapshotsQuery = query(
+        collection(database, "price/history/snapshots"),
+        where(documentId(), ">=", cutoffDate)
+      );
       this.unsubscribePrice = onSnapshot(
-        snapshotsCol,
+        snapshotsQuery,
         (snapshotQuery) => {
           if (snapshotQuery.empty) {
-            // If no documents at all, you can early-return or handle appropriately
             console.log("No snapshots found");
             return;
           }
 
-          // 3. Convert each document into an object keyed by date
-          const snapshotsData = {};
+          const recentEntries = [];
           snapshotQuery.forEach((docSnap) => {
-            snapshotsData[docSnap.id] = docSnap.data();
+            recentEntries.push([docSnap.id, docSnap.data()]);
           });
+          recentEntries.sort(([a], [b]) => a.localeCompare(b));
 
-          this.price_snapshots = snapshotsData;
-
-          // 4. Sort the data by date (doc ID), then map to just the doc values
-          this.price_history = sortBy(
-            Object.entries(snapshotsData),
-            ([date]) => date // Sort by the key (the doc ID), which is the date
-          ).map(([, value]) => value); // Keep only the value portion
-
-          // 5. The most recent snapshot is the last one in the array
-          this.price_map = this.price_history.slice(-1)[0];
+          this.recent_price_snapshots = Object.fromEntries(recentEntries);
+          this.price_history = recentEntries.map(([, value]) => value);
+          this.price_map = this.price_history[this.price_history.length - 1] || {};
           this.update_assets_table();
         },
         (error) => {
           console.error("Error subscribing to price changes:", error);
         }
       );
+    },
+    async loadBenchmarkPricesIfNeeded() {
+      if (this.benchmarks_loaded || this.benchmarks_loading) return;
+      if (!this.is_nav_mode || !this.benchmark_asset || this.benchmark_asset === 'none') {
+        return;
+      }
+      this.benchmarks_loading = true;
+      try {
+        const snap = await getDoc(doc(database, "price/benchmarks"));
+        if (snap.exists()) {
+          this.benchmark_snapshots = snap.data();
+          this.benchmarks_loaded = true;
+        }
+      } catch (error) {
+        console.error("Failed to load benchmark prices:", error);
+      } finally {
+        this.benchmarks_loading = false;
+      }
     },
     resetPortfolioState() {
       if (this.unsubscribeAsset) {
@@ -820,11 +839,11 @@ export default {
       }
       this.resetPortfolioState();
       this.loaded_id = targetId;
+      // Fire asset listener, price listener, and config/nav reads in parallel
+      this.subscribeToAssetChanges();
+      this.subscribeToPriceChanges();
       try {
         await this.loadData();
-        if (this.id !== targetId) return;
-        this.subscribeToAssetChanges();
-        this.subscribeToPriceChanges();
       } catch (error) {
         console.error("Error activating portfolio:", error);
       }
@@ -1040,8 +1059,14 @@ export default {
     is_relative_chart: function (val) {
       localStorage.is_relative_chart = val;
     },
+    is_nav_mode: function (val) {
+      if (val) {
+        this.loadBenchmarkPricesIfNeeded();
+      }
+    },
     benchmark_asset: function (val) {
       localStorage.benchmark_asset = val;
+      this.loadBenchmarkPricesIfNeeded();
     }
   },
   mounted() {
@@ -1067,6 +1092,9 @@ export default {
     this.$i18n.locale = this.language;
     if (this.is_auth_only_mode) {
       document.title = this.title;
+    } else {
+      // Price snapshots are public; start fetching in parallel with auth check
+      this.subscribeToPriceChanges();
     }
 
     getRedirectResult(auth).catch((error) => {

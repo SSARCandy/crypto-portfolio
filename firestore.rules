@@ -55,6 +55,11 @@ service cloud.firestore {
       allow write: if isLegacyId(accountId) || (request.auth != null && request.auth.uid == accountId);
     }
 
+    match /price/benchmarks {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /price/history/snapshots/{date} {
       allow read: if true;
       allow write: if false;

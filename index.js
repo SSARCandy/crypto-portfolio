@@ -17,6 +17,8 @@ const COIN2ID = {
   MAX: 5067,
 };
 
+const BENCHMARK_SYMBOLS = ['BTC', 'SP500', 'TAIEX'];
+
 async function fetchYahooIndex(symbol) {
   try {
     const res = await axios.get(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=1d`);
@@ -52,7 +54,12 @@ async function fetchTokenPrice(tokens) {
 
 async function constructPriceMap(assets, stock_prices) {
   const price_map = {};
-  const prices = await fetchTokenPrice(assets);
+  const [prices, sp500, taiex] = await Promise.all([
+    fetchTokenPrice(assets),
+    fetchYahooIndex('^GSPC'),
+    fetchYahooIndex('^TWII'),
+  ]);
+
   assets.forEach(k => {
     price_map[k] = 0;
     if (stock_prices[k]) {
@@ -66,9 +73,7 @@ async function constructPriceMap(assets, stock_prices) {
   });
   // Add baseline assets
   price_map['BTC'] = prices['BTC'] || 0;
-  const sp500 = await fetchYahooIndex('^GSPC');
   if (sp500) price_map['SP500'] = sp500;
-  const taiex = await fetchYahooIndex('^TWII');
   if (taiex) price_map['TAIEX'] = taiex;
 
   console.log(price_map);
@@ -128,37 +133,21 @@ async function loadWalletTasks() {
   return tasks;
 }
 
-(async () => {
-  const stock_prices = {};
-  const results = {};
-  const positions = {};
+async function runWalletTask({ type, cnf, source }, results, positions, stock_prices) {
+  if (!results[cnf.id]) {
+    results[cnf.id] = [];
+  }
+  console.log(type, cnf.id, `[${source}]`);
 
-  const walletTasks = await loadWalletTasks();
-
-  for (const { type, cnf, source } of walletTasks) {
-    if (!results[cnf.id]) {
-      results[cnf.id] = [];
-    }
-    console.log(type, cnf.id, `[${source}]`);
-    const balances = await UniversalWalletFetcher(type, cnf);
-    results[cnf.id].push(...balances);
-    if (['firstrade', 'ibkr'].includes(type)) {
-      for (const { asset, price } of balances) {
-        stock_prices[asset] = price;
-      }
-    }
-    if (type == 'binance') {
-      if (!positions[cnf.id]) {
-        positions[cnf.id] = [];
-      }
+  const fetchPositions = type === 'binance'
+    ? (async () => {
       try {
         const client = Binance({
           apiKey: cnf.APIKEY,
           apiSecret: cnf.APISECRET,
         });
         const info = await client.futuresPositionRisk();
-
-        const binancePositions = info
+        return info
           .filter(x => +(x.positionAmt) !== 0)
           .map(({ symbol, positionAmt, unRealizedProfit, markPrice, notional }) => ({
             symbol,
@@ -167,42 +156,100 @@ async function loadWalletTasks() {
             positionAmt: +positionAmt,
             unRealizedProfit: +unRealizedProfit,
           }));
-        positions[cnf.id].push(...binancePositions);
       } catch (err) {
         console.error(`Failed to fetch Binance futures positions for ${cnf.id}:`, err.message);
+        return [];
       }
+    })()
+    : Promise.resolve(null);
+
+  const [balances, binancePositions] = await Promise.all([
+    UniversalWalletFetcher(type, cnf),
+    fetchPositions,
+  ]);
+
+  results[cnf.id].push(...balances);
+  if (['firstrade', 'ibkr'].includes(type)) {
+    for (const { asset, price } of balances) {
+      stock_prices[asset] = price;
     }
   }
+  if (binancePositions) {
+    if (!positions[cnf.id]) {
+      positions[cnf.id] = [];
+    }
+    positions[cnf.id].push(...binancePositions);
+  }
+}
 
+(async () => {
+  const startedAt = Date.now();
+  const stock_prices = {};
+  const results = {};
+  const positions = {};
+
+  const walletTasks = await loadWalletTasks();
+
+  // Run different exchanges/chains in parallel while keeping same-exchange calls sequential
+  const tasksByType = _.groupBy(walletTasks, 'type');
+  await Promise.all(
+    Object.values(tasksByType).map(async (laneTasks) => {
+      for (const task of laneTasks) {
+        await runWalletTask(task, results, positions, stock_prices);
+      }
+    }),
+  );
+
+  const accountIds = Object.keys(results);
   let assets = [];
-  for (const id of Object.keys(results)) {
-    const res = {
-      time: Date.now(),
-      estimate_total_cost: 0,
-      data: results[id],
-      positions: positions[id] || [],
-    };
-    await database.doc(`asset/${id}`).set(res);
-
-    assets = _.union(
-      assets,
-      results[id].map(x => x.asset),
-    );
+  for (const id of accountIds) {
+    assets = _.union(assets, results[id].map(x => x.asset));
   }
 
   const today = (new Date()).toISOString().slice(0, 10);
-  const price_map = await constructPriceMap(assets, stock_prices);
+  const now = Date.now();
 
-  await database.doc(`price/history/snapshots/${today}`).set(price_map);
+  // Fetch prices in parallel with writing asset/{id} docs
+  const [price_map] = await Promise.all([
+    constructPriceMap(assets, stock_prices),
+    ...accountIds.map((id) =>
+      database.doc(`asset/${id}`).set({
+        time: now,
+        estimate_total_cost: 0,
+        data: results[id],
+        positions: positions[id] || [],
+      }),
+    ),
+  ]);
 
-  // update NAV
-  for (const id of Object.keys(results)) {
-    const nav = _.sum(results[id].map(a => (price_map[a.asset] || 0) * a.size));
-    await database.doc(`nav/${id}`).set(
-      { [today]: nav },
-      { merge: true },
+  const benchmarkEntry = {};
+  for (const sym of BENCHMARK_SYMBOLS) {
+    if (typeof price_map[sym] === 'number' && price_map[sym] > 0) {
+      benchmarkEntry[sym] = price_map[sym];
+    }
+  }
+
+  // Write daily snapshot, compact benchmark summary, and all NAV docs in parallel
+  const finalWrites = [
+    database.doc(`price/history/snapshots/${today}`).set(price_map),
+    ...accountIds.map((id) => {
+      const nav = _.sum(results[id].map(a => (price_map[a.asset] || 0) * a.size));
+      return database.doc(`nav/${id}`).set(
+        { [today]: nav },
+        { merge: true },
+      );
+    }),
+  ];
+  if (Object.keys(benchmarkEntry).length > 0) {
+    finalWrites.push(
+      database.doc('price/benchmarks').set(
+        { [today]: benchmarkEntry },
+        { merge: true },
+      ),
     );
   }
 
+  await Promise.all(finalWrites);
+  console.log(`Sync completed in ${((Date.now() - startedAt) / 1000).toFixed(2)}s`);
   process.exit(0);
 })();

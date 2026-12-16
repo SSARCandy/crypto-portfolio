@@ -93,7 +93,6 @@ export default {
       }
 
       let baseline_data = [];
-      console.log("chartOptions eval:", { benchmark: this.benchmark_asset, nav_len: this.daily_nav.length, snap_keys: Object.keys(this.price_snapshots).length });
       if (this.benchmark_asset && this.benchmark_asset !== 'none' && this.daily_nav.length > 0) {
         const symbol = this.benchmark_asset;
         const sliced_nav = this.timeframe ? this.daily_nav.slice(-this.timeframe) : this.daily_nav.slice(0);
@@ -106,8 +105,6 @@ export default {
              break;
            }
         }
-        console.log("startPrice:", startPrice, "for symbol:", symbol);
-
         if (startPrice) {
           const initialNav = sliced_nav[0][1];
           let lastPrice = startPrice;
@@ -129,8 +126,6 @@ export default {
           });
         }
       }
-      console.log("baseline_data length:", baseline_data.length);
-
       const series = [
         {
           name: this.$i18n.t("nav"),

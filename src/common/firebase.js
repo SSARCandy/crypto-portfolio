@@ -20,8 +20,7 @@ try {
 }
 
 const database = initializeFirestore(app, {
-  experimentalForceLongPolling: true,
-  useFetchStreams: false,
+  experimentalAutoDetectLongPolling: true,
 });
 
 const auth = getAuth(app);

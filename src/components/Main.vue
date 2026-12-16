@@ -1,13 +1,23 @@
 <template>
   <div id="main">
-    <div id="quick-access">
-      <button
-        class="setting-btn"
-        v-on:click="is_setting_mode = !is_setting_mode"
-      >
-        <i class="fas fa-fw fa-cog"></i>
-      </button>
+    <div v-if="!is_auth_only_mode" id="quick-access">
       <div style="display: flex;">
+        <button
+          class="setting-btn"
+          v-on:click="is_setting_mode = !is_setting_mode"
+        >
+          <i class="fas fa-fw fa-cog"></i>
+        </button>
+        <button
+          v-if="auth_user"
+          class="setting-btn"
+          v-on:click="is_wallet_modal_open = true"
+          :title="$t('manage_wallets')"
+        >
+          <i class="fas fa-fw fa-wallet"></i>
+        </button>
+      </div>
+      <div v-if="auth_ready && id" style="display: flex;">
         <button class="setting-btn" v-show="!is_nav_mode && !is_position_mode" v-on:click="is_exchange_chart = !is_exchange_chart">
           <i class="fas fa-fw fa-chart-pie"></i>
         </button>
@@ -26,33 +36,8 @@
         </button>
       </div>
     </div>
-    <share-modal
-      v-if="is_share_mode"
-      :chart_data="chart_data"
-      :nav="nav"
-      :pnl_return="total_pnl_return"
-      :is_dark_mode="is_dark_mode"
-      v-on:close="is_share_mode = false"
-    />
-    <summary-modal
-      v-if="is_summary_mode"
-      :topGainer="summary_top_gainer"
-      :topLoser="summary_top_loser"
-      :timeframe="timeframe"
-      :is_dark_mode="is_dark_mode"
-      v-on:close="is_summary_mode = false"
-    />
-    <position-share-modal
-      v-if="is_position_share_mode"
-      :asset="position_share_data.asset"
-      :wallet="position_share_data.wallet"
-      :price="position_share_data.price"
-      :entry="position_share_data.entry"
-      :pnl_return="position_share_data.pnl_return"
-      :is_dark_mode="is_dark_mode"
-      v-on:close="is_position_share_mode = false"
-    />
     <setting
+      v-if="!is_auth_only_mode"
       :is_setting_mode.sync="is_setting_mode"
       :is_dark_mode.sync="is_dark_mode"
       :is_hide_small_balance.sync="is_hide_small_balance"
@@ -64,20 +49,93 @@
       :asset_type.sync="asset_type"
       :is_relative_chart.sync="is_relative_chart"
       :benchmark_asset.sync="benchmark_asset"
+      :auth_user="auth_user"
+      :active_id="id"
+      :is_signing_in="is_signing_in"
+      v-on:sign-in-google="handleGoogleSignIn"
+      v-on:sign-out="handleSignOut"
+      v-on:clear-legacy-id="handleClearLegacyId"
+      v-on:open-wallets="openWalletManager"
     />
-    <account-value
-      v-if="is_nav_mode"
-      :daily_nav="daily_nav" 
-      :estimate_total_cost="estimate_total_cost"
-      :is_relative_chart="is_relative_chart"
-      :benchmark_asset="benchmark_asset"
-      :price_snapshots="price_snapshots"
+    <wallet-manager-modal
+      v-if="!is_auth_only_mode && is_wallet_modal_open && auth_user"
+      :uid="auth_user.uid"
+      v-on:close="is_wallet_modal_open = false"
     />
-    <position-view
-      v-if="is_position_mode"
-      :positions="positions"
+    <div v-if="!auth_ready" class="auth-status">
+      {{ $t("auth_loading") }}
+    </div>
+    <auth-authorize-view
+      v-else-if="is_auth_only_mode"
+      :auth-user="auth_user"
+      :is-signing-in="is_signing_in"
+      :auth-error="auth_error"
+      :language="language"
+      v-on:sign-in-google="handleGoogleSignIn"
+      v-on:sign-out="handleSignOut"
+      v-on:open-portfolio="exitAuthOnlyMode"
+      v-on:change-language="(val) => { language = val; }"
     />
-    <div v-if="!is_nav_mode&& !is_position_mode">
+    <login-view
+      v-else-if="!id"
+      :is-signing-in="is_signing_in"
+      :auth-error="auth_error"
+      v-on:sign-in-google="handleGoogleSignIn"
+      v-on:use-legacy-id="handleUseLegacyId"
+    />
+    <template v-else>
+      <share-modal
+        v-if="is_share_mode"
+        :chart_data="chart_data"
+        :nav="nav"
+        :pnl_return="total_pnl_return"
+        :is_dark_mode="is_dark_mode"
+        v-on:close="is_share_mode = false"
+      />
+      <summary-modal
+        v-if="is_summary_mode"
+        :topGainer="summary_top_gainer"
+        :topLoser="summary_top_loser"
+        :timeframe="timeframe"
+        :is_dark_mode="is_dark_mode"
+        v-on:close="is_summary_mode = false"
+      />
+      <position-share-modal
+        v-if="is_position_share_mode"
+        :asset="position_share_data.asset"
+        :wallet="position_share_data.wallet"
+        :price="position_share_data.price"
+        :entry="position_share_data.entry"
+        :pnl_return="position_share_data.pnl_return"
+        :is_dark_mode="is_dark_mode"
+        v-on:close="is_position_share_mode = false"
+      />
+      <div v-if="asset_doc_loaded && !asset_doc_exists" class="empty-account-notice">
+        <div>{{ $t("no_portfolio_data") }}</div>
+        <div class="empty-account-hint">
+          <span>{{ $t("no_portfolio_data_hint") }}</span>
+          <code>{{ id }}</code>
+          <button v-on:click="copyActiveId">
+            {{ uid_copied ? $t("copied") : $t("copy_uid") }}
+          </button>
+          <button v-if="auth_user" v-on:click="is_wallet_modal_open = true">
+            <i class="fas fa-wallet"></i> {{ $t("manage_wallets") }}
+          </button>
+        </div>
+      </div>
+      <account-value
+        v-if="is_nav_mode"
+        :daily_nav="daily_nav"
+        :estimate_total_cost="estimate_total_cost"
+        :is_relative_chart="is_relative_chart"
+        :benchmark_asset="benchmark_asset"
+        :price_snapshots="price_snapshots"
+      />
+      <position-view
+        v-if="is_position_mode"
+        :positions="positions"
+      />
+      <div v-if="!is_nav_mode && !is_position_mode">
       <pie-chart :assets="chart_data" />
       <ul>
         <li 
@@ -199,7 +257,8 @@
           {{ saved ? $t("saved") : $t("save") }}
         </button>
       </footer>
-    </div>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -207,7 +266,6 @@
 import Notify from 'simple-notify';
 import 'simple-notify/dist/simple-notify.css';
 import 'floating-vue/dist/style.css';
-import { firebase } from "../../config/config.json";
 import PieChart from "./PieChart";
 import ExportTable from "./ExportTable.vue";
 import ShareModal from "./ShareModal.vue";
@@ -217,14 +275,22 @@ import AccountValue from "./AccountValue";
 import PositionView from "./PositionView.vue";
 import Setting from "./Setting";
 import Timer from "./Timer";
+import LoginView from "./LoginView.vue";
+import AuthAuthorizeView from "./AuthAuthorizeView.vue";
+import WalletManagerModal from "./WalletManagerModal.vue";
 import sortBy from "lodash/sortBy";
 import orderBy from "lodash/orderBy";
 import sum from "lodash/sum";
 import { filters, methods } from "../common/common";
-import { initializeApp } from "@firebase/app";
-import { getAnalytics } from "@firebase/analytics";
 import {
-  initializeFirestore,
+  auth,
+  database,
+  signInWithGoogle,
+  signOutUser,
+  getRedirectResult,
+  onAuthStateChanged,
+} from "../common/firebase";
+import {
   onSnapshot,
   doc,
   collection,
@@ -232,22 +298,33 @@ import {
   setDoc,
 } from "@firebase/firestore";
 
-const app = initializeApp(firebase);
-getAnalytics(app);
-
-const database = initializeFirestore(app, {
-  experimentalForceLongPolling: true,
-  useFetchStreams: false,
-});
 const ID_STORAGE_KEY = "portfolio_id";
+const LAST_URL_KEY = "last_url";
 const getIdFromUrl = () => {
   const params = new URLSearchParams(window.location.search);
-  return params.get("id");
+  return (params.get("id") || "").trim();
 };
-const buildUrlWithId = (id) => {
+const setUrlId = (id) => {
   const url = new URL(window.location.href);
+  if (url.searchParams.get("id") === id) return;
   url.searchParams.set("id", id);
-  return url.toString();
+  window.history.replaceState({}, "", url.toString());
+};
+const isAuthOnlyUrl = () => {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("auth");
+};
+const removeAuthParam = () => {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("auth")) return;
+  url.searchParams.delete("auth");
+  window.history.replaceState({}, "", url.toString());
+};
+const removeUrlId = () => {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("id")) return;
+  url.searchParams.delete("id");
+  window.history.replaceState({}, "", url.toString());
 };
 
 export default {
@@ -262,10 +339,28 @@ export default {
     PositionView,
     Setting,
     Timer,
+    LoginView,
+    AuthAuthorizeView,
+    WalletManagerModal,
   },
   props: {},
   data() {
     return {
+      is_auth_only_mode: isAuthOnlyUrl(),
+      auth_ready: false,
+      auth_user: null,
+      is_signing_in: false,
+      auth_error: "",
+      legacy_id: "",
+      loaded_id: "",
+      asset_doc_loaded: false,
+      asset_doc_exists: true,
+      uid_copied: false,
+      is_wallet_modal_open: false,
+      unsubscribeAuth: null,
+      unsubscribeAsset: null,
+      unsubscribePrice: null,
+
       keywords: '',
       time: 0,
       reported_total_cost: 0,
@@ -319,15 +414,26 @@ export default {
       return this.assets_table.filter(x => x.asset.toUpperCase().includes(kw));
     },
     title() {
-      return this.is_show_nav_title
-        ? `$${this.$options.filters.Number(this.nav, 0)}`
-        : `${this.id.split(".")[0]}'s Portfolio`;
+      if (this.is_auth_only_mode) {
+        return `Auto Portfolio - ${this.$t("auth_only_title")}`;
+      }
+      if (this.is_show_nav_title) {
+        return `$${this.$options.filters.Number(this.nav, 0)}`;
+      }
+      if (this.auth_user) {
+        const label =
+          this.auth_user.displayName ||
+          (this.auth_user.email ? this.auth_user.email.split("@")[0] : "My");
+        return `${label}'s Portfolio`;
+      }
+      if (!this.id) {
+        return "Asset Allocation";
+      }
+      return `${this.id.split(".")[0]}'s Portfolio`;
     },
     id() {
-      const params = new Proxy(new URLSearchParams(window.location.search), {
-        get: (searchParams, prop) => searchParams.get(prop),
-      });
-      return params.id;
+      if (this.auth_user) return this.auth_user.uid;
+      return this.legacy_id || "";
     },
     small_balance_threshold() {
       return this.nav * 0.001;
@@ -375,7 +481,7 @@ export default {
   methods: {
     ...methods,
     async save() {
-      if (this.is_saving) return;
+      if (this.is_saving || !this.id) return;
       this.is_saving = true;
       try {
         const doc1 = doc(database, `config/${this.id}`);
@@ -400,6 +506,22 @@ export default {
         setTimeout(() => {
           this.saved = false;
         }, 5000);
+      } catch (error) {
+        console.error("Failed to save config:", error);
+        new Notify({
+          status: 'error',
+          title: error.message || "Save failed",
+          effect: 'fade',
+          speed: 300,
+          showIcon: true,
+          showCloseButton: true,
+          autoclose: true,
+          autotimeout: 4000,
+          gap: 20,
+          distance: 20,
+          type: 1,
+          position: 'x-center top'
+        });
       } finally {
         this.is_saving = false;
       }
@@ -551,61 +673,279 @@ export default {
       return this.userdata[k] || 0;
     },
     async loadData() {
-      const configDoc = doc(database, `config/${this.id}`);
-      const dailyNavDoc = doc(database, `nav/${this.id}`);
+      if (!this.id) return;
+      const targetId = this.id;
+      const configDoc = doc(database, `config/${targetId}`);
+      const dailyNavDoc = doc(database, `nav/${targetId}`);
 
       const [config, dailyNav] = await Promise.all([
         getDoc(configDoc),
         getDoc(dailyNavDoc),
       ]);
-      if (config.exists()) {
-        this.userdata = config.data();
-      }
-      if (dailyNav.exists()) {
-        this.daily_nav = sortBy(Object.entries(dailyNav.data()), (o) => o[0]);
-      }
+      if (this.id !== targetId) return;
+      this.userdata = config.exists() ? config.data() : {};
+      this.daily_nav = dailyNav.exists()
+        ? sortBy(Object.entries(dailyNav.data()), (o) => o[0])
+        : [];
       this.update_assets_table();
     },
     subscribeToAssetChanges() {
-      const d = doc(database, `asset/${this.id}`);
-      onSnapshot(d, (asset) => {
-        if (!asset.exists()) return;
-        const { time, data, positions, estimate_total_cost } = asset.data();
-        this.time = time;
-        this.reported_total_cost = estimate_total_cost;
-        this.assets = data;
-        this.positions = positions;
-        this.update_assets_table();
-      });
+      if (this.unsubscribeAsset) {
+        this.unsubscribeAsset();
+        this.unsubscribeAsset = null;
+      }
+      if (!this.id) return;
+      const targetId = this.id;
+      const d = doc(database, `asset/${targetId}`);
+      this.unsubscribeAsset = onSnapshot(
+        d,
+        (asset) => {
+          if (this.id !== targetId) return;
+          this.asset_doc_loaded = true;
+          if (!asset.exists()) {
+            this.asset_doc_exists = false;
+            this.assets = [];
+            this.positions = [];
+            this.update_assets_table();
+            return;
+          }
+          this.asset_doc_exists = true;
+          const { time, data, positions, estimate_total_cost } = asset.data();
+          this.time = time || 0;
+          this.reported_total_cost = estimate_total_cost || 0;
+          this.assets = data || [];
+          this.positions = positions || [];
+          this.update_assets_table();
+        },
+        (error) => {
+          console.error("Error subscribing to asset changes:", error);
+        }
+      );
     },
     subscribeToPriceChanges() {
+      if (this.unsubscribePrice) return;
       const snapshotsCol = collection(database, "price/history/snapshots");
       // 2. Listen to changes in the entire collection
-      onSnapshot(snapshotsCol, (snapshotQuery) => {
-        if (snapshotQuery.empty) {
-          // If no documents at all, you can early-return or handle appropriately
-          console.log("No snapshots found");
+      this.unsubscribePrice = onSnapshot(
+        snapshotsCol,
+        (snapshotQuery) => {
+          if (snapshotQuery.empty) {
+            // If no documents at all, you can early-return or handle appropriately
+            console.log("No snapshots found");
+            return;
+          }
+
+          // 3. Convert each document into an object keyed by date
+          const snapshotsData = {};
+          snapshotQuery.forEach((docSnap) => {
+            snapshotsData[docSnap.id] = docSnap.data();
+          });
+
+          this.price_snapshots = snapshotsData;
+
+          // 4. Sort the data by date (doc ID), then map to just the doc values
+          this.price_history = sortBy(
+            Object.entries(snapshotsData),
+            ([date]) => date // Sort by the key (the doc ID), which is the date
+          ).map(([, value]) => value); // Keep only the value portion
+
+          // 5. The most recent snapshot is the last one in the array
+          this.price_map = this.price_history.slice(-1)[0];
+          this.update_assets_table();
+        },
+        (error) => {
+          console.error("Error subscribing to price changes:", error);
+        }
+      );
+    },
+    resetPortfolioState() {
+      if (this.unsubscribeAsset) {
+        this.unsubscribeAsset();
+        this.unsubscribeAsset = null;
+      }
+      this.loaded_id = "";
+      this.time = 0;
+      this.reported_total_cost = 0;
+      this.assets = [];
+      this.positions = [];
+      this.assets_table = [];
+      this.userdata = {};
+      this.daily_nav = [];
+      this.asset_doc_loaded = false;
+      this.asset_doc_exists = true;
+      this.is_nav_mode = false;
+      this.is_position_mode = false;
+      document.title = this.title;
+    },
+    async activatePortfolio(targetId) {
+      if (!targetId) {
+        this.resetPortfolioState();
+        return;
+      }
+      if (this.loaded_id === targetId && this.unsubscribeAsset) {
+        return;
+      }
+      this.resetPortfolioState();
+      this.loaded_id = targetId;
+      try {
+        await this.loadData();
+        if (this.id !== targetId) return;
+        this.subscribeToAssetChanges();
+        this.subscribeToPriceChanges();
+      } catch (error) {
+        console.error("Error activating portfolio:", error);
+      }
+    },
+    async handleAuthStateChange(user) {
+      this.auth_user = user
+        ? {
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+            photoURL: user.photoURL,
+          }
+        : null;
+      this.auth_ready = true;
+      this.auth_error = "";
+
+      if (this.is_auth_only_mode) {
+        document.title = this.title;
+        return;
+      }
+
+      if (user) {
+        this.legacy_id = "";
+        localStorage.removeItem(ID_STORAGE_KEY);
+        localStorage.removeItem(LAST_URL_KEY);
+        removeUrlId();
+        await this.activatePortfolio(user.uid);
+        return;
+      }
+
+      const urlId = getIdFromUrl();
+      const storedId = (localStorage.getItem(ID_STORAGE_KEY) || "").trim();
+      const fallbackId = urlId || storedId;
+      if (fallbackId) {
+        this.legacy_id = fallbackId;
+        localStorage.setItem(ID_STORAGE_KEY, fallbackId);
+        setUrlId(fallbackId);
+        await this.activatePortfolio(fallbackId);
+      } else {
+        this.legacy_id = "";
+        this.resetPortfolioState();
+      }
+    },
+    formatAuthError(error) {
+      if (!error) return this.$t("sign_in_failed");
+      return error.message || error.code || this.$t("sign_in_failed");
+    },
+    async handleGoogleSignIn() {
+      if (this.is_signing_in) return;
+      this.is_signing_in = true;
+      this.auth_error = "";
+      try {
+        await signInWithGoogle();
+        this.is_setting_mode = false;
+      } catch (error) {
+        if (
+          error &&
+          (error.code === "auth/popup-closed-by-user" ||
+            error.code === "auth/cancelled-popup-request")
+        ) {
           return;
         }
-
-        // 3. Convert each document into an object keyed by date
-        const snapshotsData = {};
-        snapshotQuery.forEach((docSnap) => {
-          snapshotsData[docSnap.id] = docSnap.data();
+        console.error("Google sign-in failed:", error);
+        this.auth_error = this.formatAuthError(error);
+        new Notify({
+          status: 'error',
+          title: this.$t("sign_in_failed"),
+          text: this.auth_error,
+          effect: 'fade',
+          speed: 300,
+          showIcon: true,
+          showCloseButton: true,
+          autoclose: true,
+          autotimeout: 5000,
+          gap: 20,
+          distance: 20,
+          type: 1,
+          position: 'x-center top'
         });
-
-        this.price_snapshots = snapshotsData;
-
-        // 4. Sort the data by date (doc ID), then map to just the doc values
-        this.price_history = sortBy(
-          Object.entries(snapshotsData), 
-          ([date]) => date  // Sort by the key (the doc ID), which is the date
-        ).map(([, value]) => value); // Keep only the value portion
-
-        // 5. The most recent snapshot is the last one in the array
-        this.price_map = this.price_history.slice(-1)[0];
-        this.update_assets_table();
-      });  
+      } finally {
+        this.is_signing_in = false;
+      }
+    },
+    openWalletManager() {
+      this.is_setting_mode = false;
+      if (!this.auth_user) return;
+      this.is_wallet_modal_open = true;
+    },
+    async exitAuthOnlyMode() {
+      removeAuthParam();
+      this.is_auth_only_mode = false;
+      if (this.auth_user) {
+        this.legacy_id = "";
+        localStorage.removeItem(ID_STORAGE_KEY);
+        localStorage.removeItem(LAST_URL_KEY);
+        removeUrlId();
+        await this.activatePortfolio(this.auth_user.uid);
+      } else {
+        this.resetPortfolioState();
+      }
+    },
+    async handleSignOut() {
+      try {
+        await signOutUser();
+        this.is_setting_mode = false;
+        this.is_wallet_modal_open = false;
+        if (this.is_auth_only_mode) {
+          return;
+        }
+        this.legacy_id = "";
+        localStorage.removeItem(ID_STORAGE_KEY);
+        localStorage.removeItem(LAST_URL_KEY);
+        removeUrlId();
+        this.resetPortfolioState();
+      } catch (error) {
+        console.error("Sign-out failed:", error);
+      }
+    },
+    async handleUseLegacyId(legacyId) {
+      const trimmed = (legacyId || "").trim();
+      if (!trimmed) return;
+      this.legacy_id = trimmed;
+      localStorage.setItem(ID_STORAGE_KEY, trimmed);
+      setUrlId(trimmed);
+      await this.activatePortfolio(trimmed);
+    },
+    handleClearLegacyId() {
+      this.is_setting_mode = false;
+      this.legacy_id = "";
+      localStorage.removeItem(ID_STORAGE_KEY);
+      localStorage.removeItem(LAST_URL_KEY);
+      removeUrlId();
+      this.resetPortfolioState();
+    },
+    async copyActiveId() {
+      if (!this.id) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(this.id);
+        } else {
+          const el = document.createElement("textarea");
+          el.value = this.id;
+          document.body.appendChild(el);
+          el.select();
+          document.execCommand("copy");
+          document.body.removeChild(el);
+        }
+        this.uid_copied = true;
+        setTimeout(() => {
+          this.uid_copied = false;
+        }, 2000);
+      } catch (e) {
+        console.error("Failed to copy UID:", e);
+      }
     },
   },
   watch: {
@@ -632,6 +972,7 @@ export default {
     language: function (val) {
       localStorage.language = val;
       this.$i18n.locale = val;
+      document.title = this.title;
     },
     timeframe: async function (val) {
       localStorage.timeframe = val;
@@ -657,35 +998,43 @@ export default {
       this.is_dark_mode ? "dark" : "light"
     );
   },
-  created: async function () {
+  created() {
+    if (
+      this.is_auth_only_mode &&
+      !localStorage.language &&
+      typeof navigator !== "undefined" &&
+      navigator.language
+    ) {
+      const lang = navigator.language.toLowerCase();
+      if (lang.startsWith("zh")) this.language = "zh";
+      else if (lang.startsWith("ja")) this.language = "jp";
+    }
     this.$i18n.locale = this.language;
+    if (this.is_auth_only_mode) {
+      document.title = this.title;
+    }
 
-    const urlId = getIdFromUrl();
-    let activeId = urlId;
-    if (!activeId) {
-      activeId = (localStorage.getItem(ID_STORAGE_KEY) || "").trim();
-      if (!activeId) {
-        const input = window.prompt("Please enter your portfolio ID");
-        activeId = (input || "").trim();
-      }
-    }
-    if (!activeId) {
-      console.warn("Missing id; data loading is skipped.");
-      return;
-    }
-    if (activeId !== urlId) {
-      localStorage.setItem(ID_STORAGE_KEY, activeId);
-      window.location.replace(buildUrlWithId(activeId));
-      return;
-    }
-    localStorage.setItem(ID_STORAGE_KEY, activeId);
+    getRedirectResult(auth).catch((error) => {
+      console.error("Google redirect sign-in failed:", error);
+      this.auth_error = this.formatAuthError(error);
+    });
 
-    try {
-      await this.loadData();
-      this.subscribeToAssetChanges();
-      this.subscribeToPriceChanges();
-    } catch (error) {
-      console.error("Error in created hook:", error);
+    this.unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      this.handleAuthStateChange(user);
+    });
+  },
+  beforeDestroy() {
+    if (this.unsubscribeAuth) {
+      this.unsubscribeAuth();
+      this.unsubscribeAuth = null;
+    }
+    if (this.unsubscribeAsset) {
+      this.unsubscribeAsset();
+      this.unsubscribeAsset = null;
+    }
+    if (this.unsubscribePrice) {
+      this.unsubscribePrice();
+      this.unsubscribePrice = null;
     }
   },
 };
@@ -868,5 +1217,29 @@ button:hover {
   border-color: var(--color-border);
   background-color: var(--color-bg);
   color: var(--color-text);
+}
+
+.auth-status {
+  text-align: center;
+  padding: 40px 16px;
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+.empty-account-notice {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.empty-account-hint {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  word-break: break-all;
 }
 </style>

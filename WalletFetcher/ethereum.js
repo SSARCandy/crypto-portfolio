@@ -1,4 +1,5 @@
 const Web3 = require('web3');
+const config = require('../config/config.json');
 
 const minABI = [{
   constant: true,
@@ -18,7 +19,10 @@ const tokens = [{
 }];
 
 async function walletFetcher(credentials) {
-  const rpc_uri = `https://rpc.ankr.com/eth/${credentials.api_key}`;
+  const apiKey = (config.ankr && config.ankr.api_key) || credentials.api_key;
+  const rpc_uri = apiKey
+    ? `https://rpc.ankr.com/eth/${apiKey}`
+    : 'https://rpc.ankr.com/eth';
   const web3 = new Web3(new Web3.providers.HttpProvider(rpc_uri));
   const balances = [];
   const x = await web3.eth.getBalance(credentials.address);

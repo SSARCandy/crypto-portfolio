@@ -1,10 +1,10 @@
 self.__precacheManifest = (self.__precacheManifest || []).concat([
   {
-    "revision": "65246f97aac49d045f51",
-    "url": "/crypto-portfolio/css/app.02ecf42a.css"
+    "revision": "90494251cf92e85d1644",
+    "url": "/crypto-portfolio/css/app.f1f422fd.css"
   },
   {
-    "revision": "825b7f80706958523a73",
+    "revision": "d734c88b62ad573b8eb3",
     "url": "/crypto-portfolio/css/chunk-vendors.30573b68.css"
   },
   {
@@ -28,16 +28,16 @@ self.__precacheManifest = (self.__precacheManifest || []).concat([
     "url": "/crypto-portfolio/icons/favicon-32x32.png"
   },
   {
-    "revision": "35a768b424b7aa2a6826b6a18b1f8c58",
+    "revision": "19a35cdb71b7df35fae5dfde09de88c9",
     "url": "/crypto-portfolio/index.html"
   },
   {
-    "revision": "65246f97aac49d045f51",
-    "url": "/crypto-portfolio/js/app.9276dfd9.js"
+    "revision": "90494251cf92e85d1644",
+    "url": "/crypto-portfolio/js/app.605ee368.js"
   },
   {
-    "revision": "825b7f80706958523a73",
-    "url": "/crypto-portfolio/js/chunk-vendors.29f98bf2.js"
+    "revision": "d734c88b62ad573b8eb3",
+    "url": "/crypto-portfolio/js/chunk-vendors.4666dff4.js"
   },
   {
     "revision": "ac88bc7a071765afcca8f2c5d0dcb57b",

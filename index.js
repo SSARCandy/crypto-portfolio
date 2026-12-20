@@ -7,6 +7,7 @@ const { FieldPath } = require('firebase-admin/firestore');
 const { getAdminFirestore } = require('./lib/firebaseAdmin');
 const { LOCAL_ONLY_WALLETS } = require('./lib/walletConstants');
 const {
+  HOLDING_HISTORY_MIN_USD,
   reconcileAccountData,
   buildPriceMap,
   buildHoldingSnapshot,
@@ -280,35 +281,7 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
 
   const stock_prices = { ...cached_stock_prices, ...fresh_stock_prices };
 
-  // Fetch prices in parallel with writing asset/{id} (and yearly holding history when date/holdings changed)
-  const year = today.slice(0, 4);
-  const [price_map] = await Promise.all([
-    constructPriceMap(assets, stock_prices, latestPriceSnapshot),
-    ...accountIds.map(async (id) => {
-      const { data, positions, walletUpdatedAt, walletErrors, shouldWriteNav } = reconciledByAccount[id];
-      const prevSnap = prevSnapshots[id] || null;
-      const holdingSnapshot = buildHoldingSnapshot(data);
-      let lastHistoryDate = (prevSnap && prevSnap.last_history_date) || null;
-
-      if (shouldWriteNav && shouldWriteHoldingSnapshot(prevSnap, holdingSnapshot, today)) {
-        await database.doc(`asset/${id}/history/${year}`).set(
-          { [today]: holdingSnapshot },
-          { mergeFields: [new FieldPath(today)] },
-        );
-        lastHistoryDate = today;
-      }
-
-      return database.doc(`asset/${id}`).set({
-        time: now,
-        estimate_total_cost: 0,
-        data,
-        positions,
-        wallet_updated_at: walletUpdatedAt,
-        wallet_errors: walletErrors,
-        last_history_date: lastHistoryDate,
-      });
-    }),
-  ]);
+  const price_map = await constructPriceMap(assets, stock_prices, latestPriceSnapshot);
 
   const benchmarkEntry = {};
   for (const sym of BENCHMARK_SYMBOLS) {
@@ -317,7 +290,8 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
     }
   }
 
-  // Write daily snapshot, compact benchmark summary, and all NAV docs in parallel
+  // Write daily snapshot, compact benchmark summary, asset docs, holding history, and NAV docs in parallel
+  const year = today.slice(0, 4);
   const finalWrites = [];
   if (Object.keys(price_map).length > 0) {
     finalWrites.push(
@@ -325,7 +299,37 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
     );
   }
   for (const id of accountIds) {
-    const { data, shouldWriteNav } = reconciledByAccount[id];
+    const { data, positions, walletUpdatedAt, walletErrors, shouldWriteNav } = reconciledByAccount[id];
+    const prevSnap = prevSnapshots[id] || null;
+    const holdingSnapshot = buildHoldingSnapshot(data, price_map, HOLDING_HISTORY_MIN_USD);
+    const needHistoryWrite = shouldWriteNav
+      && shouldWriteHoldingSnapshot(prevSnap, holdingSnapshot, today, price_map, HOLDING_HISTORY_MIN_USD);
+
+    finalWrites.push((async () => {
+      let lastHistoryDate = (prevSnap && prevSnap.last_history_date) || null;
+      let historyMinUsd = (prevSnap && prevSnap.history_min_usd) || null;
+
+      if (needHistoryWrite) {
+        await database.doc(`asset/${id}/history/${year}`).set(
+          { [today]: holdingSnapshot },
+          { mergeFields: [new FieldPath(today)] },
+        );
+        lastHistoryDate = today;
+        historyMinUsd = HOLDING_HISTORY_MIN_USD;
+      }
+
+      await database.doc(`asset/${id}`).set({
+        time: now,
+        estimate_total_cost: 0,
+        data,
+        positions,
+        wallet_updated_at: walletUpdatedAt,
+        wallet_errors: walletErrors,
+        last_history_date: lastHistoryDate,
+        history_min_usd: historyMinUsd,
+      });
+    })());
+
     if (!shouldWriteNav) {
       console.warn(`Skipping NAV write for ${id} (all wallets failed with no cached data).`);
       continue;

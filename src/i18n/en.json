@@ -133,7 +133,7 @@
     "friend_remove_failed": "Failed to remove friend",
     "confirm_remove_friend": "Remove {name} from your friends list?",
 
-    "wallet_sync_warning_title": "Some wallets failed to sync (showing last successful data)",
+    "wallet_sync_warning_title": "Some wallets failed to sync",
     "wallet_warning_cached_with_time": "Using cached data (last updated: {time})",
     "wallet_warning_cached_no_time": "Using cached data",
     "wallet_warning_no_history": "No previous data available",

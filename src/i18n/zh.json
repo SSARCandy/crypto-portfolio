@@ -133,7 +133,7 @@
     "friend_remove_failed": "移除好友失敗",
     "confirm_remove_friend": "確定要將「{name}」從好友清單移除嗎？",
 
-    "wallet_sync_warning_title": "部分錢包同步失敗（已保留上次成功資料，不會歸零）",
+    "wallet_sync_warning_title": "部分錢包同步失敗",
     "wallet_warning_cached_with_time": "沿用上次成功資料（上次更新：{time}）",
     "wallet_warning_cached_no_time": "沿用上次成功資料",
     "wallet_warning_no_history": "尚無歷史資料可沿用",

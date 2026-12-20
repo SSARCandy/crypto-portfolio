@@ -133,7 +133,7 @@
     "friend_remove_failed": "フレンドの削除に失敗しました",
     "confirm_remove_friend": "{name} をフレンドリストから削除しますか？",
 
-    "wallet_sync_warning_title": "一部ウォレットの同期に失敗しました（前回成功時のデータを保持中）",
+    "wallet_sync_warning_title": "一部ウォレットの同期に失敗しました",
     "wallet_warning_cached_with_time": "前回の成功データを保持中（最終更新：{time}）",
     "wallet_warning_cached_no_time": "前回の成功データを保持中",
     "wallet_warning_no_history": "保持できる過去データがありません",

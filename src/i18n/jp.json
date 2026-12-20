@@ -131,5 +131,12 @@
     "friend_load_failed": "フレンドの読み込みに失敗しました",
     "friend_add_failed": "フレンドの追加に失敗しました",
     "friend_remove_failed": "フレンドの削除に失敗しました",
-    "confirm_remove_friend": "{name} をフレンドリストから削除しますか？"
+    "confirm_remove_friend": "{name} をフレンドリストから削除しますか？",
+
+    "wallet_sync_warning_title": "一部ウォレットの同期に失敗しました",
+    "wallet_warning_cached_with_time": "前回の成功データを保持中（最終更新：{time}）",
+    "wallet_warning_cached_no_time": "前回の成功データを保持中",
+    "wallet_warning_no_history": "保持できる過去データがありません",
+    "asset_listen_error_title": "データ同期の接続エラーが発生しました（現在の表示を保持中）：",
+    "asset_listen_error_fallback": "ポートフォリオデータを読み込めません"
 }

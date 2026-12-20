@@ -131,5 +131,12 @@
     "friend_load_failed": "讀取好友清單失敗",
     "friend_add_failed": "新增好友失敗",
     "friend_remove_failed": "移除好友失敗",
-    "confirm_remove_friend": "確定要將「{name}」從好友清單移除嗎？"
+    "confirm_remove_friend": "確定要將「{name}」從好友清單移除嗎？",
+
+    "wallet_sync_warning_title": "部分錢包同步失敗",
+    "wallet_warning_cached_with_time": "沿用上次成功資料（上次更新：{time}）",
+    "wallet_warning_cached_no_time": "沿用上次成功資料",
+    "wallet_warning_no_history": "尚無歷史資料可沿用",
+    "asset_listen_error_title": "資料連線暫時異常，目前保留畫面既有資料：",
+    "asset_listen_error_fallback": "無法讀取投資組合資料"
 }

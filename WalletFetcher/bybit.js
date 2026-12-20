@@ -14,6 +14,11 @@ async function account_balance(credentials, account_type) {
       'X-BAPI-RECV-WINDOW': 5000,
     },
   });
+  if (!data || data.retCode !== 0 || !data.result || !Array.isArray(data.result.balance)) {
+    const code = data && data.retCode !== undefined ? data.retCode : 'unknown';
+    const msg = (data && data.retMsg) || 'Invalid Bybit API response';
+    throw new Error(`Bybit API error (${code}): ${msg}`);
+  }
   return data.result.balance;
 }
 

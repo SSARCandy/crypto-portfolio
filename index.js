@@ -1,10 +1,12 @@
 const _ = require('lodash');
 const axios = require('axios').default;
+const { FieldPath } = require('firebase-admin/firestore');
 const config = require('./config/config.json');
 const Binance = require('binance-api-node').default;
-const { UniversalWalletFetcher, WALLETS } = require('./WalletFetcher');
+const { UniversalWalletFetcher, WALLETS, extractErrorMessage } = require('./WalletFetcher');
 const { getAdminFirestore } = require('./lib/firebaseAdmin');
 const { LOCAL_ONLY_WALLETS } = require('./lib/walletConstants');
+const { reconcileAccountData, buildPriceMap } = require('./lib/syncHelpers');
 
 const database = getAdminFirestore();
 
@@ -30,51 +32,61 @@ async function fetchYahooIndex(symbol) {
 }
 
 async function fetchTokenPrice(tokens) {
-  const keys = config.coinmarketcap.cmc_api_keys;
-  const key = keys[new Date().getHours() % keys.length];
-  // Ensure BTC is fetched even if not in portfolio
-  const fetch_tokens = _.union(tokens, ['BTC']);
-  const batch_list = fetch_tokens.filter(x => !~x.indexOf('_') && !~x.indexOf(' ')).join(',');
-  const query = `CMC_PRO_API_KEY=${key}&aux=cmc_rank&symbol=${batch_list}`;
-  const res = await axios.get(`https://pro-api.coinmarketcap.com/v2/cryptocurrency/quotes/latest?${query}`);
-  const data = res.data.data;
-  const results = Object.keys(data).map(k => {
-    return [
-      k,
-      data[k].length > 0
-        ? (COIN2ID[k]
-          ? data[k].filter(x => x.id === COIN2ID[k])
-          : data[k]
-        )[0].quote.USD.price || 0
-        : 0,
-    ];
-  });
-  return Object.fromEntries(results);
+  try {
+    const keys = config.coinmarketcap.cmc_api_keys;
+    const key = keys[new Date().getHours() % keys.length];
+    // Ensure BTC is fetched even if not in portfolio
+    const fetch_tokens = _.union(tokens, ['BTC']);
+    const batch_list = fetch_tokens.filter(x => !~x.indexOf('_') && !~x.indexOf(' ')).join(',');
+    const query = `CMC_PRO_API_KEY=${key}&aux=cmc_rank&symbol=${batch_list}`;
+    const res = await axios.get(`https://pro-api.coinmarketcap.com/v2/cryptocurrency/quotes/latest?${query}`);
+    const data = (res.data && res.data.data) || {};
+    const results = Object.keys(data).map(k => {
+      const candidates = COIN2ID[k]
+        ? data[k].filter(x => x.id === COIN2ID[k])
+        : data[k];
+      const first = candidates && candidates[0];
+      const price = (first && first.quote && first.quote.USD && first.quote.USD.price) || 0;
+      return [k, price];
+    });
+    return Object.fromEntries(results);
+  } catch (err) {
+    console.error('Failed to fetch CoinMarketCap prices:', extractErrorMessage(err));
+    return {};
+  }
 }
 
-async function constructPriceMap(assets, stock_prices) {
-  const price_map = {};
+async function loadLatestPriceSnapshot() {
+  try {
+    const snap = await database
+      .collection('price/history/snapshots')
+      .orderBy(FieldPath.documentId(), 'desc')
+      .limit(1)
+      .get();
+    if (snap.empty) return {};
+    return snap.docs[0].data() || {};
+  } catch (err) {
+    console.error('Failed to load latest price snapshot:', extractErrorMessage(err));
+    return {};
+  }
+}
+
+async function constructPriceMap(assets, stock_prices, fallback_prices) {
   const [prices, sp500, taiex] = await Promise.all([
     fetchTokenPrice(assets),
     fetchYahooIndex('^GSPC'),
     fetchYahooIndex('^TWII'),
   ]);
 
-  assets.forEach(k => {
-    price_map[k] = 0;
-    if (stock_prices[k]) {
-      price_map[k] = stock_prices[k];
-      return;
-    }
-    if (k === 'USDT') {
-      price_map[k] = 1;
-    }
-    price_map[k] = overwrite[k] || prices[k] || 0;
+  const price_map = buildPriceMap({
+    assets,
+    stockPrices: stock_prices,
+    tokenPrices: prices,
+    sp500,
+    taiex,
+    overwrite,
+    fallbackPrices: fallback_prices,
   });
-  // Add baseline assets
-  price_map['BTC'] = prices['BTC'] || 0;
-  if (sp500) price_map['SP500'] = sp500;
-  if (taiex) price_map['TAIEX'] = taiex;
 
   console.log(price_map);
   return price_map;
@@ -133,9 +145,25 @@ async function loadWalletTasks() {
   return tasks;
 }
 
-async function runWalletTask({ type, cnf, source }, results, positions, stock_prices) {
-  if (!results[cnf.id]) {
-    results[cnf.id] = [];
+async function loadPreviousAccountSnapshots(accountIds) {
+  const prevSnapshots = {};
+  if (accountIds.length === 0) return prevSnapshots;
+
+  const docRefs = accountIds.map(id => database.doc(`asset/${id}`));
+  const docs = await database.getAll(...docRefs);
+  for (const docSnap of docs) {
+    if (!docSnap.exists) continue;
+    prevSnapshots[docSnap.id] = docSnap.data() || {};
+  }
+  return prevSnapshots;
+}
+
+async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutcomes) {
+  if (!walletOutcomes[cnf.id]) {
+    walletOutcomes[cnf.id] = {};
+  }
+  if (!walletOutcomes[cnf.id][type]) {
+    walletOutcomes[cnf.id][type] = [];
   }
   console.log(type, cnf.id, `[${source}]`);
 
@@ -147,7 +175,7 @@ async function runWalletTask({ type, cnf, source }, results, positions, stock_pr
           apiSecret: cnf.APISECRET,
         });
         const info = await client.futuresPositionRisk();
-        return info
+        const openPositions = info
           .filter(x => +(x.positionAmt) !== 0)
           .map(({ symbol, positionAmt, unRealizedProfit, markPrice, notional }) => ({
             symbol,
@@ -156,70 +184,97 @@ async function runWalletTask({ type, cnf, source }, results, positions, stock_pr
             positionAmt: +positionAmt,
             unRealizedProfit: +unRealizedProfit,
           }));
+        return { ok: true, positions: openPositions, error: null };
       } catch (err) {
         console.error(`Failed to fetch Binance futures positions for ${cnf.id}:`, err.message);
-        return [];
+        return { ok: false, positions: [], error: extractErrorMessage(err) };
       }
     })()
     : Promise.resolve(null);
 
-  const [balances, binancePositions] = await Promise.all([
+  const [fetchResult, binancePositionsResult] = await Promise.all([
     UniversalWalletFetcher(type, cnf),
     fetchPositions,
   ]);
 
-  results[cnf.id].push(...balances);
-  if (['firstrade', 'ibkr'].includes(type)) {
-    for (const { asset, price } of balances) {
-      stock_prices[asset] = price;
+  walletOutcomes[cnf.id][type].push(fetchResult);
+  if (binancePositionsResult) {
+    if (!positionOutcomes[cnf.id]) {
+      positionOutcomes[cnf.id] = [];
     }
-  }
-  if (binancePositions) {
-    if (!positions[cnf.id]) {
-      positions[cnf.id] = [];
-    }
-    positions[cnf.id].push(...binancePositions);
+    positionOutcomes[cnf.id].push(binancePositionsResult);
   }
 }
 
 (async () => {
   const startedAt = Date.now();
-  const stock_prices = {};
-  const results = {};
-  const positions = {};
+  const walletOutcomes = {};
+  const positionOutcomes = {};
 
   const walletTasks = await loadWalletTasks();
+  const accountIds = _.uniq(walletTasks.map(task => task.cnf.id));
 
-  // Run different exchanges/chains in parallel while keeping same-exchange calls sequential
-  const tasksByType = _.groupBy(walletTasks, 'type');
-  await Promise.all(
-    Object.values(tasksByType).map(async (laneTasks) => {
-      for (const task of laneTasks) {
-        await runWalletTask(task, results, positions, stock_prices);
-      }
-    }),
-  );
-
-  const accountIds = Object.keys(results);
-  let assets = [];
-  for (const id of accountIds) {
-    assets = _.union(assets, results[id].map(x => x.asset));
-  }
+  // Load previous snapshots and latest price snapshot in parallel with wallet fetching
+  const [prevSnapshots, latestPriceSnapshot] = await Promise.all([
+    loadPreviousAccountSnapshots(accountIds),
+    loadLatestPriceSnapshot(),
+    (async () => {
+      // Run different exchanges/chains in parallel while keeping same-exchange calls sequential
+      const tasksByType = _.groupBy(walletTasks, 'type');
+      await Promise.all(
+        Object.values(tasksByType).map(async (laneTasks) => {
+          for (const task of laneTasks) {
+            await runWalletTask(task, walletOutcomes, positionOutcomes);
+          }
+        }),
+      );
+    })(),
+  ]);
 
   const today = (new Date()).toISOString().slice(0, 10);
   const now = Date.now();
 
+  const reconciledByAccount = {};
+  const fresh_stock_prices = {};
+  const cached_stock_prices = {};
+  let assets = [];
+
+  for (const id of accountIds) {
+    const reconciled = reconcileAccountData({
+      prevSnapshot: prevSnapshots[id] || null,
+      walletOutcomesByType: walletOutcomes[id] || {},
+      positionOutcomes: positionOutcomes[id] || [],
+      now,
+    });
+    reconciledByAccount[id] = reconciled;
+    Object.assign(cached_stock_prices, reconciled.cachedStockPrices);
+    Object.assign(fresh_stock_prices, reconciled.freshStockPrices);
+    assets = _.union(assets, reconciled.data.map(x => x.asset));
+
+    const errWallets = Object.keys(reconciled.walletErrors);
+    if (errWallets.length > 0) {
+      console.warn(
+        `Account ${id} has ${errWallets.length} wallet error(s): ${errWallets.join(', ')} (cached balances preserved where available)`,
+      );
+    }
+  }
+
+  const stock_prices = { ...cached_stock_prices, ...fresh_stock_prices };
+
   // Fetch prices in parallel with writing asset/{id} docs
   const [price_map] = await Promise.all([
-    constructPriceMap(assets, stock_prices),
-    ...accountIds.map((id) =>
-      database.doc(`asset/${id}`).set({
+    constructPriceMap(assets, stock_prices, latestPriceSnapshot),
+    ...accountIds.map((id) => {
+      const { data, positions, walletUpdatedAt, walletErrors } = reconciledByAccount[id];
+      return database.doc(`asset/${id}`).set({
         time: now,
         estimate_total_cost: 0,
-        data: results[id],
-        positions: positions[id] || [],
-      }),
-    ),
+        data,
+        positions,
+        wallet_updated_at: walletUpdatedAt,
+        wallet_errors: walletErrors,
+      });
+    }),
   ]);
 
   const benchmarkEntry = {};
@@ -230,16 +285,26 @@ async function runWalletTask({ type, cnf, source }, results, positions, stock_pr
   }
 
   // Write daily snapshot, compact benchmark summary, and all NAV docs in parallel
-  const finalWrites = [
-    database.doc(`price/history/snapshots/${today}`).set(price_map),
-    ...accountIds.map((id) => {
-      const nav = _.sum(results[id].map(a => (price_map[a.asset] || 0) * a.size));
-      return database.doc(`nav/${id}`).set(
+  const finalWrites = [];
+  if (Object.keys(price_map).length > 0) {
+    finalWrites.push(
+      database.doc(`price/history/snapshots/${today}`).set(price_map, { merge: true }),
+    );
+  }
+  for (const id of accountIds) {
+    const { data, shouldWriteNav } = reconciledByAccount[id];
+    if (!shouldWriteNav) {
+      console.warn(`Skipping NAV write for ${id} (all wallets failed with no cached data).`);
+      continue;
+    }
+    const nav = _.sum(data.map(a => (price_map[a.asset] || 0) * a.size));
+    finalWrites.push(
+      database.doc(`nav/${id}`).set(
         { [today]: nav },
         { merge: true },
-      );
-    }),
-  ];
+      ),
+    );
+  }
   if (Object.keys(benchmarkEntry).length > 0) {
     finalWrites.push(
       database.doc('price/benchmarks').set(

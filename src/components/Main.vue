@@ -160,6 +160,39 @@
           </button>
         </div>
       </div>
+      <div v-if="asset_listen_error" class="sync-warning-banner">
+        <div class="sync-warning-title">
+          <i class="fas fa-exclamation-triangle"></i>
+          <span>{{ $t("asset_listen_error_title") }}</span>
+        </div>
+        <div class="sync-warning-detail">{{ asset_listen_error }}</div>
+      </div>
+      <div v-if="wallet_warning_list.length > 0" class="sync-warning-banner">
+        <div class="sync-warning-header">
+          <div class="sync-warning-title">
+            <i class="fas fa-exclamation-triangle"></i>
+            <span>{{ $t("wallet_sync_warning_title") }}</span>
+          </div>
+          <button
+            v-if="auth_user && !is_read_only && has_cloud_wallet_warning"
+            class="sync-warning-action"
+            v-on:click="is_wallet_modal_open = true"
+          >
+            <i class="fas fa-wallet"></i> {{ $t("manage_wallets") }}
+          </button>
+        </div>
+        <ul class="sync-warning-list">
+          <li
+            v-for="item in wallet_warning_list"
+            :key="item.wallet"
+            class="sync-warning-item"
+          >
+            <span class="sync-warning-wallet">{{ item.displayName }}</span>
+            <span class="sync-warning-status">{{ walletWarningStatusText(item) }}</span>
+            <div v-if="item.message" class="sync-warning-detail">{{ item.message }}</div>
+          </li>
+        </ul>
+      </div>
       <account-value
         v-if="is_nav_mode"
         :daily_nav="daily_nav"
@@ -174,16 +207,6 @@
       />
       <div v-if="!is_nav_mode && !is_position_mode">
       <pie-chart :assets="chart_data" />
-      <ul>
-        <li 
-          v-bind:key="asset.asset+asset.wallet"
-          v-for="asset in assets"
-          v-show="asset.asset == 'APP_ERROR'"
-          class="sell"
-        >
-          {{asset.wallet }} KEY ERROR
-        </li>
-      </ul>
       <div style="display: flex; justify-content: space-between; padding-bottom: 5px;">
         <input type="text" class="search-input" v-model="keywords" placeholder="Search...">
         <export-table :table_id="'asset'" />
@@ -225,7 +248,7 @@
         <tr
           v-for="asset in displayed_assets_table"
           v-bind:key="asset.asset+asset.wallet"
-          v-show="asset.asset != 'APP_ERROR' && (!is_hide_small_balance || keywords !== '' || asset.size * asset.price > small_balance_threshold)"
+          v-show="!is_hide_small_balance || keywords !== '' || asset.size * asset.price > small_balance_threshold"
         >
           <td
             class="btn-tag"
@@ -239,8 +262,26 @@
                 : ""
             }}
           </td>
-          <td v-if="should_show('wallet')">{{ asset.wallet }}</td>
-          <td>{{ asset.asset }}</td>
+          <td v-if="should_show('wallet')">
+            {{ asset.wallet }}
+            <span
+              v-if="errored_wallet_map[asset.wallet]"
+              class="wallet-stale-badge"
+              v-tooltip="walletWarningTooltip(asset.wallet)"
+            >
+              <i class="fas fa-exclamation-triangle"></i>
+            </span>
+          </td>
+          <td>
+            {{ asset.asset }}
+            <span
+              v-if="!should_show('wallet') && errored_wallet_map[asset.wallet]"
+              class="wallet-stale-badge"
+              v-tooltip="walletWarningTooltip(asset.wallet)"
+            >
+              <i class="fas fa-exclamation-triangle"></i>
+            </span>
+          </td>
           <td v-bind:class="color(asset.price_changes)" v-if="should_show('price_changes')" style="width: 0px">
             {{ asset.price_changes | Precentage(1) }}
           </td>
@@ -320,8 +361,10 @@ import AuthAuthorizeView from "./AuthAuthorizeView.vue";
 import sortBy from "lodash/sortBy";
 import orderBy from "lodash/orderBy";
 import sum from "lodash/sum";
+import dayjs from "dayjs";
 import { filters, methods } from "../common/common";
 import { notify, copyToClipboard } from "../common/utils";
+import { WALLET_SCHEMAS } from "../common/walletSchema";
 import {
   auth,
   database,
@@ -426,6 +469,9 @@ export default {
       reported_total_cost: 0,
       assets: [],
       positions: [],
+      wallet_errors: {},
+      wallet_updated_at: {},
+      asset_listen_error: "",
       assets_table: [],
       price_map: {},
       price_history: [],
@@ -559,6 +605,54 @@ export default {
         ...this.benchmark_snapshots,
         ...this.recent_price_snapshots,
       };
+    },
+    wallet_warning_list() {
+      const map = {};
+      const rawErrors =
+        this.wallet_errors && typeof this.wallet_errors === "object"
+          ? this.wallet_errors
+          : {};
+      Object.keys(rawErrors).forEach((walletKey) => {
+        const entry = rawErrors[walletKey];
+        if (!entry) return;
+        const wallet = entry.wallet || walletKey;
+        map[wallet] = {
+          wallet,
+          displayName: WALLET_SCHEMAS[wallet] ? WALLET_SCHEMAS[wallet].name : wallet,
+          message: entry.message || "",
+          failed_at: entry.failed_at || null,
+          last_success_at: entry.last_success_at || null,
+          using_cached_data: Boolean(entry.using_cached_data),
+          is_cloud_wallet: Boolean(WALLET_SCHEMAS[wallet]),
+        };
+      });
+      // Backwards compatibility for legacy APP_ERROR items
+      this.assets.forEach((item) => {
+        if (item && item.asset === "APP_ERROR" && item.wallet && !map[item.wallet]) {
+          map[item.wallet] = {
+            wallet: item.wallet,
+            displayName: WALLET_SCHEMAS[item.wallet]
+              ? WALLET_SCHEMAS[item.wallet].name
+              : item.wallet,
+            message: "",
+            failed_at: this.time || null,
+            last_success_at: null,
+            using_cached_data: false,
+            is_cloud_wallet: Boolean(WALLET_SCHEMAS[item.wallet]),
+          };
+        }
+      });
+      return Object.values(map);
+    },
+    errored_wallet_map() {
+      const map = {};
+      this.wallet_warning_list.forEach((w) => {
+        map[w.wallet] = w;
+      });
+      return map;
+    },
+    has_cloud_wallet_warning() {
+      return this.wallet_warning_list.some((w) => w.is_cloud_wallet);
     },
   },
   filters: filters,
@@ -694,9 +788,33 @@ export default {
       };
       this.is_position_share_mode = true;
     },
+    formatSyncTime(ts) {
+      if (!ts) return "";
+      return dayjs(ts).format("MM-DD HH:mm");
+    },
+    walletWarningStatusText(item) {
+      if (!item) return "";
+      if (item.using_cached_data) {
+        if (item.last_success_at) {
+          return this.$t("wallet_warning_cached_with_time", {
+            time: this.formatSyncTime(item.last_success_at),
+          });
+        }
+        return this.$t("wallet_warning_cached_no_time");
+      }
+      return this.$t("wallet_warning_no_history");
+    },
+    walletWarningTooltip(wallet) {
+      const item = this.errored_wallet_map[wallet];
+      if (!item) return "";
+      const status = this.walletWarningStatusText(item);
+      return item.message ? `${item.displayName}: ${status} (${item.message})` : `${item.displayName}: ${status}`;
+    },
     update_assets_table() {
       const stock_types = ['firstrade', 'ibkr'];
-      const res = this.assets.map((x) => {
+      const res = this.assets
+        .filter((x) => x && x.asset !== "APP_ERROR")
+        .map((x) => {
           const price = this.price_map[x.asset] || 0;
           return {
             ...x,
@@ -762,25 +880,38 @@ export default {
         (asset) => {
           if (this.id !== targetId) return;
           this.asset_doc_loaded = true;
+          this.asset_listen_error = "";
           if (!asset.exists()) {
             this.asset_doc_exists = false;
             this.assets = [];
             this.positions = [];
+            this.wallet_errors = {};
+            this.wallet_updated_at = {};
             this.update_assets_table();
             return;
           }
           this.asset_doc_exists = true;
-          const { time, data, positions, estimate_total_cost } = asset.data();
+          const {
+            time,
+            data,
+            positions,
+            estimate_total_cost,
+            wallet_errors,
+            wallet_updated_at,
+          } = asset.data();
           this.time = time || 0;
           this.reported_total_cost = estimate_total_cost || 0;
           this.assets = data || [];
           this.positions = positions || [];
+          this.wallet_errors = wallet_errors || {};
+          this.wallet_updated_at = wallet_updated_at || {};
           this.update_assets_table();
         },
         (error) => {
           console.error("Error subscribing to asset changes:", error);
           this.asset_doc_loaded = true;
-          this.asset_doc_exists = false;
+          this.asset_listen_error =
+            (error && error.message) || this.$t("asset_listen_error_fallback");
         }
       );
     },
@@ -846,6 +977,9 @@ export default {
       this.reported_total_cost = 0;
       this.assets = [];
       this.positions = [];
+      this.wallet_errors = {};
+      this.wallet_updated_at = {};
+      this.asset_listen_error = "";
       this.assets_table = [];
       this.userdata = {};
       this.daily_nav = [];
@@ -1387,5 +1521,81 @@ button:hover {
 .btn-active-accent {
   border-color: #2196f3;
   color: #2196f3;
+}
+
+.sync-warning-banner {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #d97706;
+  background-color: rgba(245, 158, 11, 0.1);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+[data-theme="dark"] .sync-warning-banner {
+  border-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+.sync-warning-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-warning-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+[data-theme="dark"] .sync-warning-title {
+  color: #fbbf24;
+}
+
+.sync-warning-action {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-width: 1px;
+  border-color: #d97706;
+}
+
+.sync-warning-list {
+  margin: 6px 0 0 0;
+  padding-left: 18px;
+}
+
+.sync-warning-item {
+  margin-top: 4px;
+}
+
+.sync-warning-wallet {
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+.sync-warning-status {
+  opacity: 0.9;
+}
+
+.sync-warning-detail {
+  margin-top: 2px;
+  font-size: 11px;
+  opacity: 0.75;
+  word-break: break-word;
+}
+
+.wallet-stale-badge {
+  color: #d97706;
+  margin-left: 4px;
+  cursor: help;
+}
+
+[data-theme="dark"] .wallet-stale-badge {
+  color: #fbbf24;
 }
 </style>

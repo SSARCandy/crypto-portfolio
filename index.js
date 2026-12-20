@@ -1,6 +1,5 @@
 const _ = require('lodash');
 const axios = require('axios').default;
-const { FieldPath } = require('firebase-admin/firestore');
 const config = require('./config/config.json');
 const Binance = require('binance-api-node').default;
 const { UniversalWalletFetcher, WALLETS, extractErrorMessage } = require('./WalletFetcher');
@@ -58,13 +57,21 @@ async function fetchTokenPrice(tokens) {
 
 async function loadLatestPriceSnapshot() {
   try {
-    const snap = await database
-      .collection('price/history/snapshots')
-      .orderBy(FieldPath.documentId(), 'desc')
-      .limit(1)
-      .get();
-    if (snap.empty) return {};
-    return snap.docs[0].data() || {};
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    const yesterday = new Date(now - 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const [todaySnap, yesterdaySnap] = await database.getAll(
+      database.doc(`price/history/snapshots/${today}`),
+      database.doc(`price/history/snapshots/${yesterday}`),
+    );
+    const merged = {};
+    if (yesterdaySnap.exists) {
+      Object.assign(merged, yesterdaySnap.data() || {});
+    }
+    if (todaySnap.exists) {
+      Object.assign(merged, todaySnap.data() || {});
+    }
+    return merged;
   } catch (err) {
     console.error('Failed to load latest price snapshot:', extractErrorMessage(err));
     return {};

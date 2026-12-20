@@ -168,18 +168,9 @@
         <div class="sync-warning-detail">{{ asset_listen_error }}</div>
       </div>
       <div v-if="wallet_warning_list.length > 0" class="sync-warning-banner">
-        <div class="sync-warning-header">
-          <div class="sync-warning-title">
-            <i class="fas fa-exclamation-triangle"></i>
-            <span>{{ $t("wallet_sync_warning_title") }}</span>
-          </div>
-          <button
-            v-if="auth_user && !is_read_only && has_cloud_wallet_warning"
-            class="sync-warning-action"
-            v-on:click="is_wallet_modal_open = true"
-          >
-            <i class="fas fa-wallet"></i> {{ $t("manage_wallets") }}
-          </button>
+        <div class="sync-warning-title">
+          <i class="fas fa-exclamation-triangle"></i>
+          <span>{{ $t("wallet_sync_warning_title") }}</span>
         </div>
         <ul class="sync-warning-list">
           <li
@@ -262,26 +253,8 @@
                 : ""
             }}
           </td>
-          <td v-if="should_show('wallet')">
-            {{ asset.wallet }}
-            <span
-              v-if="errored_wallet_map[asset.wallet]"
-              class="wallet-stale-badge"
-              v-tooltip="walletWarningTooltip(asset.wallet)"
-            >
-              <i class="fas fa-exclamation-triangle"></i>
-            </span>
-          </td>
-          <td>
-            {{ asset.asset }}
-            <span
-              v-if="!should_show('wallet') && errored_wallet_map[asset.wallet]"
-              class="wallet-stale-badge"
-              v-tooltip="walletWarningTooltip(asset.wallet)"
-            >
-              <i class="fas fa-exclamation-triangle"></i>
-            </span>
-          </td>
+          <td v-if="should_show('wallet')">{{ asset.wallet }}</td>
+          <td>{{ asset.asset }}</td>
           <td v-bind:class="color(asset.price_changes)" v-if="should_show('price_changes')" style="width: 0px">
             {{ asset.price_changes | Precentage(1) }}
           </td>
@@ -470,7 +443,6 @@ export default {
       assets: [],
       positions: [],
       wallet_errors: {},
-      wallet_updated_at: {},
       asset_listen_error: "",
       assets_table: [],
       price_map: {},
@@ -620,10 +592,8 @@ export default {
           wallet,
           displayName: WALLET_SCHEMAS[wallet] ? WALLET_SCHEMAS[wallet].name : wallet,
           message: entry.message || "",
-          failed_at: entry.failed_at || null,
           last_success_at: entry.last_success_at || null,
           using_cached_data: Boolean(entry.using_cached_data),
-          is_cloud_wallet: Boolean(WALLET_SCHEMAS[wallet]),
         };
       });
       // Backwards compatibility for legacy APP_ERROR items
@@ -635,24 +605,12 @@ export default {
               ? WALLET_SCHEMAS[item.wallet].name
               : item.wallet,
             message: "",
-            failed_at: this.time || null,
             last_success_at: null,
             using_cached_data: false,
-            is_cloud_wallet: Boolean(WALLET_SCHEMAS[item.wallet]),
           };
         }
       });
       return Object.values(map);
-    },
-    errored_wallet_map() {
-      const map = {};
-      this.wallet_warning_list.forEach((w) => {
-        map[w.wallet] = w;
-      });
-      return map;
-    },
-    has_cloud_wallet_warning() {
-      return this.wallet_warning_list.some((w) => w.is_cloud_wallet);
     },
   },
   filters: filters,
@@ -788,27 +746,17 @@ export default {
       };
       this.is_position_share_mode = true;
     },
-    formatSyncTime(ts) {
-      if (!ts) return "";
-      return dayjs(ts).format("MM-DD HH:mm");
-    },
     walletWarningStatusText(item) {
       if (!item) return "";
       if (item.using_cached_data) {
         if (item.last_success_at) {
           return this.$t("wallet_warning_cached_with_time", {
-            time: this.formatSyncTime(item.last_success_at),
+            time: dayjs(item.last_success_at).format("MM-DD HH:mm"),
           });
         }
         return this.$t("wallet_warning_cached_no_time");
       }
       return this.$t("wallet_warning_no_history");
-    },
-    walletWarningTooltip(wallet) {
-      const item = this.errored_wallet_map[wallet];
-      if (!item) return "";
-      const status = this.walletWarningStatusText(item);
-      return item.message ? `${item.displayName}: ${status} (${item.message})` : `${item.displayName}: ${status}`;
     },
     update_assets_table() {
       const stock_types = ['firstrade', 'ibkr'];
@@ -886,7 +834,6 @@ export default {
             this.assets = [];
             this.positions = [];
             this.wallet_errors = {};
-            this.wallet_updated_at = {};
             this.update_assets_table();
             return;
           }
@@ -897,14 +844,12 @@ export default {
             positions,
             estimate_total_cost,
             wallet_errors,
-            wallet_updated_at,
           } = asset.data();
           this.time = time || 0;
           this.reported_total_cost = estimate_total_cost || 0;
           this.assets = data || [];
           this.positions = positions || [];
           this.wallet_errors = wallet_errors || {};
-          this.wallet_updated_at = wallet_updated_at || {};
           this.update_assets_table();
         },
         (error) => {
@@ -978,7 +923,6 @@ export default {
       this.assets = [];
       this.positions = [];
       this.wallet_errors = {};
-      this.wallet_updated_at = {};
       this.asset_listen_error = "";
       this.assets_table = [];
       this.userdata = {};
@@ -1537,14 +1481,6 @@ button:hover {
   background-color: rgba(245, 158, 11, 0.14);
 }
 
-.sync-warning-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .sync-warning-title {
   display: flex;
   align-items: center;
@@ -1555,13 +1491,6 @@ button:hover {
 
 [data-theme="dark"] .sync-warning-title {
   color: #fbbf24;
-}
-
-.sync-warning-action {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-width: 1px;
-  border-color: #d97706;
 }
 
 .sync-warning-list {
@@ -1578,24 +1507,10 @@ button:hover {
   margin-right: 6px;
 }
 
-.sync-warning-status {
-  opacity: 0.9;
-}
-
 .sync-warning-detail {
   margin-top: 2px;
   font-size: 11px;
   opacity: 0.75;
   word-break: break-word;
-}
-
-.wallet-stale-badge {
-  color: #d97706;
-  margin-left: 4px;
-  cursor: help;
-}
-
-[data-theme="dark"] .wallet-stale-badge {
-  color: #fbbf24;
 }
 </style>

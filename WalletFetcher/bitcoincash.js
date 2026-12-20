@@ -10,13 +10,9 @@ async function walletFetcher(credentials) {
   const res = await axios.get(`${URL}/${address}/balance`, {
     timeout: 10000,
   });
-  const confirmed = res.data && Number(res.data.confirmed);
-  if (!Number.isFinite(confirmed)) {
-    throw new Error('Invalid Bitcore API response for BCH balance');
-  }
   return [{
     asset: 'BCH',
-    size: confirmed / decimal,
+    size: res.data.confirmed / decimal,
     wallet: 'bitcoincash',
   }];
 }

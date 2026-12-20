@@ -41,6 +41,13 @@ service cloud.firestore {
       allow get: if isLegacyId(accountId) || request.auth != null;
       allow list: if false;
       allow write: if false;
+
+      // Permanent yearly holding quantity snapshots: asset/{accountId}/history/{YYYY}
+      match /history/{year} {
+        allow get: if isLegacyId(accountId) || request.auth != null;
+        allow list: if false;
+        allow write: if false;
+      }
     }
 
     match /nav/{accountId} {

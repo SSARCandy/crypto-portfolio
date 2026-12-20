@@ -3,9 +3,10 @@ const axios = require('axios').default;
 const config = require('./config/config.json');
 const Binance = require('binance-api-node').default;
 const { UniversalWalletFetcher, WALLETS, extractErrorMessage } = require('./WalletFetcher');
+const { FieldPath } = require('firebase-admin/firestore');
 const { getAdminFirestore } = require('./lib/firebaseAdmin');
 const { LOCAL_ONLY_WALLETS } = require('./lib/walletConstants');
-const { reconcileAccountData, buildPriceMap } = require('./lib/syncHelpers');
+const { reconcileAccountData, buildPriceMap, buildHoldingSnapshot } = require('./lib/syncHelpers');
 
 const database = getAdminFirestore();
 
@@ -304,6 +305,7 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
       database.doc(`price/history/snapshots/${today}`).set(price_map, { merge: true }),
     );
   }
+  const year = today.slice(0, 4);
   for (const id of accountIds) {
     const { data, shouldWriteNav } = reconciledByAccount[id];
     if (!shouldWriteNav) {
@@ -317,6 +319,15 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
         { merge: true },
       ),
     );
+    const holdingSnapshot = buildHoldingSnapshot(data);
+    if (Object.keys(holdingSnapshot).length > 0) {
+      finalWrites.push(
+        database.doc(`asset/${id}/history/${year}`).set(
+          { [today]: holdingSnapshot },
+          { mergeFields: [new FieldPath(today)] },
+        ),
+      );
+    }
   }
   if (Object.keys(benchmarkEntry).length > 0) {
     finalWrites.push(

@@ -9,8 +9,9 @@ const { reconcileAccountData, buildPriceMap } = require('./lib/syncHelpers');
 
 const database = getAdminFirestore();
 
+const DEFAULT_TWD_RATE = 0.032;
+
 const overwrite = {
-  TWD: 0.032,
   USD: 1,
 };
 
@@ -22,7 +23,7 @@ const BENCHMARK_SYMBOLS = ['BTC', 'SP500', 'TAIEX'];
 
 async function fetchYahooIndex(symbol) {
   try {
-    const res = await axios.get(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=1d`);
+    const res = await axios.get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1d`);
     return res.data.chart.result[0].meta.regularMarketPrice;
   } catch (e) {
     console.error('Failed to fetch', symbol, e.message);
@@ -79,11 +80,16 @@ async function loadLatestPriceSnapshot() {
 }
 
 async function constructPriceMap(assets, stock_prices, fallback_prices) {
-  const [prices, sp500, taiex] = await Promise.all([
+  const [prices, sp500, taiex, usdTwd] = await Promise.all([
     fetchTokenPrice(assets),
     fetchYahooIndex('^GSPC'),
     fetchYahooIndex('^TWII'),
+    fetchYahooIndex('TWD=X'),
   ]);
+
+  const twdRate = (typeof usdTwd === 'number' && Number.isFinite(usdTwd) && usdTwd > 0)
+    ? (1 / usdTwd)
+    : ((fallback_prices && fallback_prices.TWD > 0) ? fallback_prices.TWD : DEFAULT_TWD_RATE);
 
   const price_map = buildPriceMap({
     assets,
@@ -91,7 +97,7 @@ async function constructPriceMap(assets, stock_prices, fallback_prices) {
     tokenPrices: prices,
     sp500,
     taiex,
-    overwrite,
+    overwrite: { ...overwrite, TWD: twdRate },
     fallbackPrices: fallback_prices,
   });
 

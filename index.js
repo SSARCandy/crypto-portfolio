@@ -6,7 +6,12 @@ const { UniversalWalletFetcher, WALLETS, extractErrorMessage } = require('./Wall
 const { FieldPath } = require('firebase-admin/firestore');
 const { getAdminFirestore } = require('./lib/firebaseAdmin');
 const { LOCAL_ONLY_WALLETS } = require('./lib/walletConstants');
-const { reconcileAccountData, buildPriceMap, buildHoldingSnapshot } = require('./lib/syncHelpers');
+const {
+  reconcileAccountData,
+  buildPriceMap,
+  buildHoldingSnapshot,
+  shouldWriteHoldingSnapshot,
+} = require('./lib/syncHelpers');
 
 const database = getAdminFirestore();
 
@@ -275,11 +280,24 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
 
   const stock_prices = { ...cached_stock_prices, ...fresh_stock_prices };
 
-  // Fetch prices in parallel with writing asset/{id} docs
+  // Fetch prices in parallel with writing asset/{id} (and yearly holding history when date/holdings changed)
+  const year = today.slice(0, 4);
   const [price_map] = await Promise.all([
     constructPriceMap(assets, stock_prices, latestPriceSnapshot),
-    ...accountIds.map((id) => {
-      const { data, positions, walletUpdatedAt, walletErrors } = reconciledByAccount[id];
+    ...accountIds.map(async (id) => {
+      const { data, positions, walletUpdatedAt, walletErrors, shouldWriteNav } = reconciledByAccount[id];
+      const prevSnap = prevSnapshots[id] || null;
+      const holdingSnapshot = buildHoldingSnapshot(data);
+      let lastHistoryDate = (prevSnap && prevSnap.last_history_date) || null;
+
+      if (shouldWriteNav && shouldWriteHoldingSnapshot(prevSnap, holdingSnapshot, today)) {
+        await database.doc(`asset/${id}/history/${year}`).set(
+          { [today]: holdingSnapshot },
+          { mergeFields: [new FieldPath(today)] },
+        );
+        lastHistoryDate = today;
+      }
+
       return database.doc(`asset/${id}`).set({
         time: now,
         estimate_total_cost: 0,
@@ -287,6 +305,7 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
         positions,
         wallet_updated_at: walletUpdatedAt,
         wallet_errors: walletErrors,
+        last_history_date: lastHistoryDate,
       });
     }),
   ]);
@@ -305,7 +324,6 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
       database.doc(`price/history/snapshots/${today}`).set(price_map, { merge: true }),
     );
   }
-  const year = today.slice(0, 4);
   for (const id of accountIds) {
     const { data, shouldWriteNav } = reconciledByAccount[id];
     if (!shouldWriteNav) {
@@ -319,15 +337,6 @@ async function runWalletTask({ type, cnf, source }, walletOutcomes, positionOutc
         { merge: true },
       ),
     );
-    const holdingSnapshot = buildHoldingSnapshot(data);
-    if (Object.keys(holdingSnapshot).length > 0) {
-      finalWrites.push(
-        database.doc(`asset/${id}/history/${year}`).set(
-          { [today]: holdingSnapshot },
-          { mergeFields: [new FieldPath(today)] },
-        ),
-      );
-    }
   }
   if (Object.keys(benchmarkEntry).length > 0) {
     finalWrites.push(

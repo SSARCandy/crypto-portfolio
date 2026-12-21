@@ -29,7 +29,6 @@ const WALLET_SCHEMAS = {
     fields: [
       { key: "APIKEY", label: "API Key", secret: false, required: true },
       { key: "APISECRET", label: "API Secret", secret: true, required: true },
-      { key: "email", label: "Account Email (optional)", secret: false, required: false },
     ],
   },
   gateio: {

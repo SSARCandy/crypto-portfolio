@@ -2,10 +2,9 @@ const axios = require('axios').default;
 const crypto = require('crypto');
 
 async function walletFetcher(credentials) {
-  const identity = credentials.email || credentials.identity;
-  const params = identity
-    ? { identity, nonce: Date.now() }
-    : { nonce: Date.now() };
+  const params = {
+    nonce: Date.now(),
+  };
   const payload = Buffer.from(JSON.stringify(params)).toString('base64');
   const sign = crypto
     .createHmac('sha384', credentials.APISECRET)

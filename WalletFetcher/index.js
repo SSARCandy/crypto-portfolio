@@ -4,6 +4,7 @@ const factory = {
   'gateio': require('./gateio'),
   'bybit': require('./bybit'),
   'max': require('./max'),
+  'bitopro': require('./bitopro'),
   'tron': require('./tron'),
   'ethereum': require('./ethereum'),
   'bitcoin': require('./bitcoin'),

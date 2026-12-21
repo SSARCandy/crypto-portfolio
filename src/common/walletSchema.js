@@ -27,9 +27,9 @@ const WALLET_SCHEMAS = {
     name: "BitoPro",
     category: "exchange",
     fields: [
-      { key: "email", label: "Account Email", secret: false, required: true },
       { key: "APIKEY", label: "API Key", secret: false, required: true },
       { key: "APISECRET", label: "API Secret", secret: true, required: true },
+      { key: "email", label: "Account Email (optional)", secret: false, required: false },
     ],
   },
   gateio: {

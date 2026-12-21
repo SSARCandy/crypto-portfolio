@@ -1,6 +1,6 @@
 self.__precacheManifest = (self.__precacheManifest || []).concat([
   {
-    "revision": "282c5e6f04dff93cf690",
+    "revision": "cb5861f54d6840c9851d",
     "url": "/crypto-portfolio/css/app.0774bc62.css"
   },
   {
@@ -56,12 +56,12 @@ self.__precacheManifest = (self.__precacheManifest || []).concat([
     "url": "/crypto-portfolio/icons/favicon-32x32.png"
   },
   {
-    "revision": "a138a2f12fc7295584388f303e2e1436",
+    "revision": "f986f9e15654e87acb442208abd95b89",
     "url": "/crypto-portfolio/index.html"
   },
   {
-    "revision": "282c5e6f04dff93cf690",
-    "url": "/crypto-portfolio/js/app.d6e47fd8.js"
+    "revision": "cb5861f54d6840c9851d",
+    "url": "/crypto-portfolio/js/app.19757525.js"
   },
   {
     "revision": "a38a354ab1f19d4fdc85",

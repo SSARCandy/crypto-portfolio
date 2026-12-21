@@ -39,14 +39,6 @@ const WALLET_SCHEMAS = {
       { key: "APISECRET", label: "API Secret", secret: true, required: true },
     ],
   },
-  whalefin: {
-    name: "WhaleFin",
-    category: "exchange",
-    fields: [
-      { key: "APIKEY", label: "API Key", secret: false, required: true },
-      { key: "APISECRET", label: "API Secret", secret: true, required: true },
-    ],
-  },
   ethereum: {
     name: "Ethereum",
     category: "onchain",

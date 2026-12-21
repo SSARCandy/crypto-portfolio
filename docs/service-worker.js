@@ -14,7 +14,7 @@
 importScripts("https://storage.googleapis.com/workbox-cdn/releases/4.3.1/workbox-sw.js");
 
 importScripts(
-  "/crypto-portfolio/precache-manifest.d704897859a5e0f77977b7b3540f1d27.js"
+  "/crypto-portfolio/precache-manifest.a5aaac730d0defc16bb487b04baba701.js"
 );
 
 workbox.core.setCacheNameDetails({prefix: "v2"});

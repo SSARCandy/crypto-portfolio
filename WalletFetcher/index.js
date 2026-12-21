@@ -1,6 +1,5 @@
 const factory = {
   'binance': require('./binance'),
-  'whalefin': require('./whalefin'),
   'poloniex': require('./poloniex'),
   'gateio': require('./gateio'),
   'bybit': require('./bybit'),
@@ -82,7 +81,7 @@ function extractErrorMessage(err) {
 
 /**
  * Return fetch result and balances of a wallet
- * @param {string} wallet Wallet type (binance, whalefin, ibkr, ...)
+ * @param {string} wallet Wallet type (binance, bybit, ibkr, ...)
  * @param {Object} credentials Credentials of the wallet
  * @returns {Promise<{ ok: boolean, balances: Array, error: string|null }>}
  */

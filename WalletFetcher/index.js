@@ -108,7 +108,7 @@ async function UniversalWalletFetcher(wallet, credentials) {
     };
   } catch (err) {
     console.log(`>>>>> ${wallet} ${credentials.id} encounter error. <<<<<`);
-    console.log(err);
+    console.log(extractErrorMessage(err));
     return {
       ok: false,
       balances: [],

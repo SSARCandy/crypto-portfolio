@@ -9,7 +9,7 @@ async function walletFetcher(credentials) {
   };
   const payload = Buffer.from(JSON.stringify(paramsToBeSigned)).toString('base64');
   const sign = crypto.createHmac('sha256', credentials.APISECRET).update(payload).digest('hex');
-  const res = await axios.get(`https://max-api.maicoin.com/${paramsToBeSigned.path}?nonce=${nonce}`, {
+  const res = await axios.get(`https://max-api.maicoin.com${paramsToBeSigned.path}?nonce=${nonce}`, {
     headers: {
       'X-MAX-ACCESSKEY': credentials.APIKEY,
       'X-MAX-PAYLOAD': payload,

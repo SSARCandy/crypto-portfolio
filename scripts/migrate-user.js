@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { FieldPath } = require('firebase-admin/firestore');
 const { getAdminAuth, getAdminFirestore } = require('../lib/firebaseAdmin');
 const { CLOUD_WALLETS, LOCAL_ONLY_WALLETS } = require('../lib/walletConstants');
 
@@ -66,7 +67,7 @@ Options:
   --dry-run             Preview all changes without writing anything
   --overwrite           Allow overwriting existing target Firestore docs
   --keep-local-config   Do not remove migrated legacy entries from config/config.json
-  --delete-old          Delete source asset/nav/config docs in Firestore after verifying
+  --delete-old          Delete source asset (incl. yearly history)/nav/config docs in Firestore after verifying
   -h, --help            Show this help message
 `);
 }
@@ -271,6 +272,52 @@ async function syncUserDirectory(db, userRecord) {
   console.log(`  Synced user directory: users/${userRecord.uid}${userRecord.email ? ` & userByEmail/${userRecord.email.toLowerCase()}` : ''}`);
 }
 
+// Yearly holding snapshots live in the asset/{id}/history/{YYYY} subcollection,
+// which copying the asset/{id} doc does not include.
+async function planHistory(db, fromId, toUid, overwrite) {
+  const srcSnap = await db.collection(`asset/${fromId}/history`).get();
+  const plan = [];
+  for (const srcDoc of srcSnap.docs) {
+    const dstRef = db.doc(`asset/${toUid}/history/${srcDoc.id}`);
+    const dstSnap = await dstRef.get();
+    const data = srcDoc.data();
+    const days = Object.keys(data).sort();
+
+    console.log(
+      `  asset/${fromId}/history/${srcDoc.id}: ${days.length} day(s)${days.length > 0 ? ` (${days[0]} .. ${days[days.length - 1]})` : ''}`,
+    );
+    if (dstSnap.exists) {
+      console.log(`  asset/${toUid}/history/${srcDoc.id}: ALREADY EXISTS (${Object.keys(dstSnap.data()).length} day(s))`);
+      if (!overwrite) {
+        console.error(
+          `\nRefusing to overwrite existing asset/${toUid}/history/${srcDoc.id}. Pass --overwrite to merge into it.`,
+        );
+        process.exit(1);
+      }
+    }
+    plan.push({ year: srcDoc.id, srcRef: srcDoc.ref, dstRef, data, days });
+  }
+  if (plan.length === 0) {
+    console.log(`  asset/${fromId}/history: none`);
+  }
+  return plan;
+}
+
+async function copyHistory(plan, fromId, toUid) {
+  for (const { year, dstRef, data, days } of plan) {
+    if (days.length > 0) {
+      // Replace whole days from the source; keep days only the target has.
+      await dstRef.set(data, { mergeFields: days.map(day => new FieldPath(day)) });
+      const check = await dstRef.get();
+      const copied = check.exists ? check.data() : {};
+      if (!days.every(day => copied[day] !== undefined)) {
+        throw new Error(`Verification failed: asset/${toUid}/history/${year} is missing days after write.`);
+      }
+    }
+    console.log(`  Copied & verified: asset/${fromId}/history/${year} -> asset/${toUid}/history/${year} (${days.length} day(s))`);
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
 
@@ -322,6 +369,8 @@ async function main() {
     docPlan.push({ col, srcRef, dstRef, data: srcSnap.data() });
   }
 
+  const historyPlan = await planHistory(db, args.from, targetUid, args.overwrite);
+
   // 2. Inspect wallets from config/config.json
   console.log('\n[2/3 Cloud Wallets: wallets/{uid}]');
   const { wallets, skippedLocalOnly } = extractWalletsFromConfig(config, args.from);
@@ -347,8 +396,11 @@ async function main() {
 
   // Execute Firestore writes
   if (args.dryRun) {
-    console.log(`\n[dry-run] Would copy ${docPlan.length} data doc(s) and upload ${wallets.length} wallet(s).`);
+    console.log(`\n[dry-run] Would copy ${docPlan.length} data doc(s), ${historyPlan.length} yearly history doc(s) and upload ${wallets.length} wallet(s).`);
   } else {
+    // History goes first: the copied asset doc's last_history_date assumes it is already there.
+    await copyHistory(historyPlan, args.from, targetUid);
+
     for (const item of docPlan) {
       await item.dstRef.set(item.data);
       const check = await item.dstRef.get();
@@ -373,6 +425,11 @@ async function main() {
     await syncUserDirectory(db, targetUser);
 
     if (args.deleteOld) {
+      // Deleting asset/{id} does not delete its subcollection.
+      for (const item of historyPlan) {
+        await item.srcRef.delete();
+        console.log(`  Deleted old doc: asset/${args.from}/history/${item.year}`);
+      }
       for (const item of docPlan) {
         await item.srcRef.delete();
         console.log(`  Deleted old doc: ${item.col}/${args.from}`);
